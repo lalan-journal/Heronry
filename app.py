@@ -30,11 +30,11 @@ VERSION = "2.0.0"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
-SITE_URL = "https://lalan-journal.github.io/"
+SITE_URL = "https://github.com/lalan-journal"
 API_LATEST = "https://api.github.com/repos/%s/releases/latest" % REPO
 
 # 只放行这两个前缀，别的地址一律不打开
-ALLOW_PREFIX = ("https://github.com/lalan-journal/",
+ALLOW_PREFIX = ("https://github.com/lalan-journal",
                 "https://lalan-journal.github.io/")
 
 # ---------- 配色 ----------
@@ -814,7 +814,7 @@ class AboutWindow(tk.Toplevel):
         app._btn(row, "打开 GitHub 仓库", lambda: app._open_url(REPO_URL),
                  "primary").pack(side="left")
         app._btn(row, "检查更新", self._check, "normal").pack(side="left", padx=8)
-        app._btn(row, "兰兰软件集", lambda: app._open_url(SITE_URL),
+        app._btn(row, "更多小工具", lambda: app._open_url(SITE_URL),
                  "normal").pack(side="left")
 
         tk.Label(pad, textvariable=self._upd, bg=BG, fg=ORANGE, font=FONT_S,
