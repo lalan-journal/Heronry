@@ -20,6 +20,9 @@ Windows 桌面工具。输入 Douyin 主页链接、分享文案，或者直接�
 - 每天下过什么、下到哪个目录，记在「账号库」里，下次从库里挑就行
 - 失败的条目单独排队，隔天点「重试失败项」接着下，不用从头再来
 - 作品库按账号/关键词翻已下载的东西，双击直接打开文件
+- 界面中英双语：菜单「显示 → English」一键切换，按钮、日志、关于、免责、
+  使用说明一起变；账号昵称和磁盘目录名这些属于你的内容原样保留
+- 深色 / 浅色两套配色，也是菜单「显示」里切，切完不用重启
 
 ## 它是怎么拿的
 
@@ -63,6 +66,23 @@ Heronry.exe --selfcheck
 
 ## 版本记录
 
+**2.1.0** · 2026-12-12
+
+- 双语界面：中文 / English 随时切。按钮、卡片、弹窗提示、运行日志、
+  账号库与作品库的列名，以及关于、免责、使用说明的正文都跟着变
+- 浅色模式：浅灰底配白卡片，深色仍是默认；两套只换颜色，布局尺寸完全一样
+- 切换即时生效，不重启：已经加的账号、填好的日期、跑出来的日志都留在原地；
+  开着的子窗口按新配色重开
+- 选择记在 exe 旁边的 `settings.json`（两行：`theme` 与 `lang`），
+  删掉就回到「深色 + 中文」
+- 文案做成中英对照表（`i18n.py`），源码里一句一行；查不到英文的条目原样显示
+  中文，不会变空白也不会崩
+- 属于你的内容不翻：账号昵称、作品文案、文件名、磁盘上的 `抖音备份\` 目录名
+- 实测：深/浅 × 中/英 四种组合逐一切换截图核对，关于、免责、账号库、作品库
+  四个子窗单独验过；英文表头 `Comments` 在 56 px 里被截成 `Comme`，
+  列宽加到 78 px
+- 偏好持久化实测：写到 `light/en` 退出、重开读回 `light/en`，再复位
+
 **2.0.0** · 2026-12-12
 
 - 改名 Heronry，换了图标（鹭站在水边，低头的那个姿势）
@@ -97,6 +117,10 @@ you sign in yourself;
 it reads what the page has already loaded instead of reverse-engineering
 any signing algorithm. Nothing is uploaded. The only network request happens
 when you press *Check for updates* — one GET, no identifiers, no payload.
+
+The interface is bilingual (Chinese / English) and comes in a dark or a light
+palette — both switchable under *View* without restarting, and both remembered
+in `settings.json` next to the exe.
 
 Requires Windows 10/11 with Microsoft Edge. Build with
 `python -m PyInstaller --clean --noconfirm Heronry.spec`.
