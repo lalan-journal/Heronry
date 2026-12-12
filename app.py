@@ -30,8 +30,9 @@ VERSION = "2.0.0"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
-SITE_URL = "https://github.com/lalan-journal"
+SITE_URL = "https://lalan-journal.github.io/"
 API_LATEST = "https://api.github.com/repos/%s/releases/latest" % REPO
+RELEASES_URL = REPO_URL + "/releases/latest"
 
 # 只放行这两个前缀，别的地址一律不打开
 ALLOW_PREFIX = ("https://github.com/lalan-journal",
@@ -57,7 +58,7 @@ MONO = ("Consolas", 9)
 
 
 def _ds(ts):
-    """时间戳 → 2026-11-19 这种好读的样子"""
+    """时间戳 → 2026-01-01 这种好读的样子"""
     try:
         return time.strftime("%Y-%m-%d", time.localtime(int(ts)))
     except Exception:
@@ -121,7 +122,7 @@ class UserPicker(tk.Toplevel):
         for u in users:
             fans = u.get("fans") or 0
             ftxt = ("%.1f 万粉" % (fans / 10000.0)) if fans >= 10000 else ("%d 粉" % fans)
-            uniq = u.get("uniq") or "无抖音号"
+            uniq = u.get("uniq") or "无 Douyin 号"
             self.lb.insert("end", "%s    · %s · %s" % (u.get("nick") or "?", uniq, ftxt))
         self.lb.selection_set(0)
         self.lb.bind("<Double-Button-1>", lambda e: self._ok())
@@ -232,7 +233,7 @@ class ImportReview(tk.Toplevel):
         for i, r in enumerate(self.rows):
             mark = "☑" if r.get("sel") else "☐"
             if r.get("uid"):
-                who = "%s　抖音号 %s" % (r.get("nick") or "（未知）", r.get("uniq") or "—")
+                who = "%s　Douyin 号 %s" % (r.get("nick") or "（未知）", r.get("uniq") or "—")
             elif r.get("src"):
                 who = "%s　主页链接（采集时解析）" % (r.get("nick") or "—")
             else:
@@ -292,7 +293,7 @@ class VaultWindow(tk.Toplevel):
 
     COLS = (("status", "状态", 62, "center"),
             ("nick", "作者昵称", 150, "w"),
-            ("uniq", "抖音号", 108, "w"),
+            ("uniq", "Douyin 号", 134, "w"),
             ("work", "最近作品", 90, "center"),
             ("count", "下载数", 66, "center"),
             ("last", "最近下载", 108, "center"),
@@ -353,7 +354,7 @@ class VaultWindow(tk.Toplevel):
         tk.Button(row, text="清空", command=lambda: (self.kw_var.set(""), self.refresh()),
                   bg=PANEL2, fg=FG, relief="flat", bd=0, font=FONT_S, cursor="hand2",
                   padx=10, pady=4, highlightthickness=0).pack(side="left")
-        tk.Label(wrap, text="可搜昵称、抖音号、保存目录、来源；双击一行 = 加进采集列表",
+        tk.Label(wrap, text="可搜昵称、Douyin 号、保存目录、来源；双击一行 = 加进采集列表",
                  bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", padx=12, pady=(4, 4))
 
         flt = tk.Frame(wrap, bg=PANEL)
@@ -507,7 +508,7 @@ class VaultWindow(tk.Toplevel):
         top.title("下载明细 · %s" % (r.get("nick") or ""))
         top.configure(bg=BG)
         top.geometry("620x360")
-        tk.Label(top, text="%s　抖音号 %s"
+        tk.Label(top, text="%s　Douyin 号 %s"
                  % (r.get("nick") or "（未知）", r.get("uniq") or "—"),
                  bg=BG, fg=CYAN, font=FONT_B).pack(anchor="w", padx=12, pady=(10, 4))
         tk.Label(top, text="累计 %s 个文件（视频 %s / 图文 %s）"
@@ -794,6 +795,7 @@ class AboutWindow(tk.Toplevel):
         self.resizable(False, False)
         self.transient(app.root)
         self._upd = tk.StringVar()
+        self._new_tag = ""
 
         pad = tk.Frame(self, bg=BG)
         pad.pack(fill="both", expand=True, padx=22, pady=18)
@@ -814,8 +816,11 @@ class AboutWindow(tk.Toplevel):
         app._btn(row, "打开 GitHub 仓库", lambda: app._open_url(REPO_URL),
                  "primary").pack(side="left")
         app._btn(row, "检查更新", self._check, "normal").pack(side="left", padx=8)
+        self._btn_up = app._btn(row, "升级", self._upgrade, "ghost")
+        self._btn_up.pack(side="left")
+        self._btn_up.configure(state="disabled", disabledforeground="#5b6070")
         app._btn(row, "更多小工具", lambda: app._open_url(SITE_URL),
-                 "normal").pack(side="left")
+                 "normal").pack(side="left", padx=(8, 0))
 
         tk.Label(pad, textvariable=self._upd, bg=BG, fg=ORANGE, font=FONT_S,
                  anchor="w").pack(fill="x", pady=(8, 0))
@@ -834,8 +839,10 @@ class AboutWindow(tk.Toplevel):
             tk.Label(pad, text=text, bg=BG, fg=fg, font=font, anchor="w",
                      justify="left", wraplength=wrap).pack(fill="x", pady=gap)
 
+        para("把 Douyin 账号主页上公开可见的作品（视频、图文）存到你自己电脑里，"
+             "按日期归档，下过的自动跳过，多账号排队。", gap=(0, 8))
         para("平时不联网。只有你点「检查更新」时，程序才发一次 GET 到 "
-             "api.github.com，不带标识、不传任何内容。", gap=(0, 10))
+             "api.github.com，不带标识、不传任何内容。", gap=(0, 8))
         para("采集时用的是系统自带的 Edge，登录状态只存在本机这个目录里。",
              gap=(0, 16))
 
@@ -872,7 +879,69 @@ class AboutWindow(tk.Toplevel):
 
     def _check(self):
         self._upd.set("正在查…")
-        self.app.check_update(self._upd.set)
+        self._btn_up.configure(state="disabled")
+        self._btn_up.configure(text="升级")
+        self.app.check_update(self._upd.set, self._found_new)
+
+    def _found_new(self, tag):
+        """查到更高的版本，才把升级按钮点亮"""
+        self._new_tag = tag
+        self._btn_up.configure(state="normal", text="升级到 %s" % tag)
+
+    def _upgrade(self):
+        self.app._open_url(RELEASES_URL)
+
+
+class DisclaimerWindow(tk.Toplevel):
+    """免责声明 —— 说清楚这软件能做什么、不能拿它做什么"""
+
+    W = 600
+
+    def __init__(self, app):
+        super().__init__(app.root)
+        self.app = app
+        self.title("免责声明")
+        self.configure(bg=BG)
+        self.resizable(False, False)
+        self.transient(app.root)
+
+        pad = tk.Frame(self, bg=BG)
+        pad.pack(fill="both", expand=True, padx=22, pady=18)
+        wrap = self.W - 44
+
+        tk.Label(pad, text="免责声明", bg=BG, fg=CYAN, font=FONT_T,
+                 anchor="w").pack(fill="x")
+        tk.Frame(pad, bg=LINE, height=1).pack(fill="x", pady=(10, 12))
+
+        items = [
+            ("做什么", "把你在浏览器里本来就能看到的公开作品，在你自己的电脑上存一份。"),
+            ("只备份你有权保存的内容", "转载、二次发布、商用，请自己先取得授权。"),
+            ("不碰平台", "不破解、不绕过登录、不改动平台上的任何数据；用的是你自己扫码的登录状态。"),
+            ("下载节奏自己节制", "别让平台和作者的服务器多扛额外的压力。"),
+            ("按原样提供", "软件以 MIT 许可发布，不附带任何形式的担保；使用中产生的后果由使用者承担。"),
+        ]
+        for head, body in items:
+            tk.Label(pad, text=head, bg=BG, fg=FG, font=FONT_B, anchor="w",
+                     justify="left", wraplength=wrap).pack(fill="x", pady=(0, 2))
+            tk.Label(pad, text=body, bg=BG, fg=MUTED, font=FONT, anchor="w",
+                     justify="left", wraplength=wrap).pack(fill="x", pady=(0, 10))
+
+        tk.Frame(pad, bg=LINE, height=1).pack(fill="x", pady=(2, 12))
+        tk.Label(pad, text="官方构建只在本仓库的 Releases 发布。", bg=BG, fg=MUTED,
+                 font=FONT_S, anchor="w").pack(fill="x", pady=(0, 6))
+        tk.Label(pad, text="© 永远的兰兰 · Lanlan Eternal", bg=BG, fg=FG,
+                 font=FONT_B, anchor="w").pack(fill="x")
+
+        app._btn(pad, "关闭", self.destroy, "ghost").pack(anchor="e", pady=(18, 2))
+
+        self.update_idletasks()
+        try:
+            pw = app.root
+            self.geometry("+%d+%d" % (
+                max(10, pw.winfo_rootx() + (pw.winfo_width() - self.winfo_width()) // 2),
+                max(10, pw.winfo_rooty() + (pw.winfo_height() - self.winfo_height()) // 3)))
+        except Exception:
+            pass
 
 
 class App:
@@ -914,6 +983,7 @@ class App:
         root.geometry("900x%d" % _h)
         root.minsize(820, 640)
         self._set_icon()
+        self._build_menu()
 
         self._build()
         self._seed_vault()
@@ -965,6 +1035,36 @@ class App:
         body.pack(fill="both", expand=True, padx=14, pady=(0, 12))
         return outer, body, head
 
+    def _build_menu(self):
+        """菜单栏：文件 / 帮助，四项都从这儿能点到"""
+        m = tk.Menu(self.root)
+
+        fm = tk.Menu(m, tearoff=0)
+        fm.add_command(label="打开下载目录", command=self._open_download_dir)
+        fm.add_separator()
+        fm.add_command(label="退出", command=self.on_close)
+        m.add_cascade(label="文件", menu=fm)
+
+        hm = tk.Menu(m, tearoff=0)
+        hm.add_command(label="使用说明", command=self.show_help)
+        hm.add_command(label="免责声明", command=self.open_disclaimer)
+        hm.add_separator()
+        hm.add_command(label="检查更新", command=self._menu_check_update)
+        hm.add_command(label="关于", command=self.open_about)
+        m.add_cascade(label="帮助", menu=hm)
+
+        self.root.config(menu=m)
+
+    def _open_download_dir(self):
+        try:
+            os.makedirs(self.download_dir, exist_ok=True)
+            os.startfile(self.download_dir)
+        except Exception as e:
+            self.log("打不开下载目录：%s" % e)
+
+    def _menu_check_update(self):
+        self.check_update(lambda t: messagebox.showinfo("检查更新", t, parent=self.root))
+
     def _build(self):
         root = self.root
 
@@ -994,6 +1094,7 @@ class App:
         tk.Label(top, text="本地运行 · 只有点「检查更新」才联网一次", bg=BG, fg=MUTED,
                  font=FONT_S).pack(side="left", padx=10)
         self._btn(top, "关于", self.open_about, "ghost").pack(side="right")
+        self._btn(top, "免责", self.open_disclaimer, "ghost").pack(side="right", padx=(0, 8))
         self._btn(top, "使用说明", self.show_help, "ghost").pack(side="right", padx=(0, 8))
         self._btn(top, "作品库", self.open_works, "normal").pack(side="right", padx=(0, 8))
         self._btn(top, "账号库", self.open_vault, "primary").pack(side="right", padx=(0, 8))
@@ -1013,10 +1114,10 @@ class App:
         self.btn_add = self._btn(row, "添加", self.add_account, "primary")
         self.btn_add.pack(side="left", padx=(8, 0))
 
-        tk.Label(body1, text="粘主页链接 / 分享文案，或直接打抖音号、昵称（如 91718726759）",
+        tk.Label(body1, text="粘主页链接 / 分享文案，或直接打 Douyin 号、昵称（如 91718726759）",
                  bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 5))
 
-        # 剪贴板里发现抖音链接时，这里冒出一条可点的提示（不弹窗、不抢焦点）
+        # 剪贴板里发现 Douyin 链接时，这里冒出一条可点的提示（不弹窗、不抢焦点）
         self.clip_bar = tk.Label(body1, text="", bg=PANEL2, fg=CYAN, font=FONT_S,
                                  anchor="w", cursor="hand2", padx=9, pady=5,
                                  highlightthickness=1, highlightbackground=LINE)
@@ -1285,7 +1386,7 @@ class App:
                 messagebox.showinfo(
                     "已导入",
                     "全部 %d 个都加进列表了。\n\n"
-                    "其中 %d 个只写了抖音号 / 昵称，现在显示「待识别」，"
+                    "其中 %d 个只写了 Douyin 号 / 昵称，现在显示「待识别」，"
                     "程序正在后台起浏览器把名字认出来，认一个填一个，列表会自己刷新。\n\n"
                     "认错的可以点一下那行，再按「删除选中」。"
                     % (len(rows), n_unknown))
@@ -1301,7 +1402,7 @@ class App:
             "要不要先认一下名字",
             "从文件里认出 %d 个账号，%s\n\n"
             "· 带主页链接的 %d 个：信息是确定的，不用搜\n"
-            "· 只有抖音号或昵称的 %d 个：搜一下就知道是谁，大概 %d 秒\n\n"
+            "· 只有 Douyin 号或昵称的 %d 个：搜一下就知道是谁，大概 %d 秒\n\n"
             "现在搜吗？\n"
             "点「否」就直接导入，名字等采集时再自动识别。"
             % (len(entries),
@@ -1443,7 +1544,7 @@ class App:
             return None
         kw = (e.get("value") or "").strip().lower()
         lab = (e.get("label") or "").strip().lower()
-        for u in users:                       # ① 抖音号精确命中
+        for u in users:                       # ① Douyin 号精确命中
             if u.get("uniq") and u["uniq"].lower() == kw:
                 return u
         for u in users:                       # ② 昵称完全一致
@@ -1460,12 +1561,12 @@ class App:
             return
         p = filedialog.asksaveasfilename(
             title="导出账号清单", defaultextension=".txt",
-            initialfile="抖音账号清单.txt",
+            initialfile="Douyin-账号清单.txt",
             filetypes=[("文本文件", "*.txt"), ("Markdown", "*.md")])
         if not p:
             return
         is_md = p.lower().endswith(".md")
-        lines = ["# 抖音账号清单", ""] if is_md else ["抖音账号清单", ""]
+        lines = ["# Douyin 账号清单", ""] if is_md else ["Douyin 账号清单", ""]
         for i, a in enumerate(self.accounts, 1):
             name = a.get("nick") or ""
             uid, uq = a.get("uid") or "", a.get("uniq") or ""
@@ -1492,7 +1593,7 @@ class App:
     def add_account(self):
         text = self.url_var.get().strip()
         if not text:
-            messagebox.showinfo("提示", "先粘一个主页链接，或者直接打抖音号 / 昵称。")
+            messagebox.showinfo("提示", "先粘一个主页链接，或者直接打 Douyin 号 / 昵称。")
             return
         if not find_browser():
             messagebox.showerror("缺少浏览器", "没有找到 Microsoft Edge 或 Chrome。\n"
@@ -1541,7 +1642,7 @@ class App:
         self._clip_last = s
         self._clip_url = u
         short = u if len(u) <= 52 else u[:49] + "…"
-        self.clip_bar.configure(text="剪贴板里有个抖音链接，点这里直接加入  %s" % short)
+        self.clip_bar.configure(text="剪贴板里有个 Douyin 链接，点这里直接加入  %s" % short)
         if not self.clip_bar.winfo_ismapped():
             self.clip_bar.pack(fill="x", pady=(0, 6), before=self.acc_box)
 
@@ -1612,7 +1713,7 @@ class App:
         self.acc_list.delete(0, "end")
         for i, a in enumerate(self.accounts):
             name = a.get("nick") or "（待识别）"
-            tail = ("　抖音号 " + a["uniq"]) if a.get("uniq") else ""
+            tail = ("　Douyin 号 " + a["uniq"]) if a.get("uniq") else ""
             if not a.get("uid"):
                 tail += "　[待识别]"
             self.acc_list.insert("end", "  %d. %s%s" % (i + 1, name, tail))
@@ -1731,7 +1832,7 @@ class App:
                     pass
                 time.sleep(4.5)
         if not self._has_login():
-            self.ui(lambda: self.set_status("等待你在窗口里登录抖音…", ORANGE, True))
+            self.ui(lambda: self.set_status("等待你在窗口里登录 Douyin…", ORANGE, True))
             self.log("没有登录状态，请在弹出窗口里扫码登录（只需一次）")
             if not self._wait_login(300):
                 self.log("等待登录超时")
@@ -1767,7 +1868,7 @@ class App:
         uid0 = acc.get("uid") or ""
         url = acc.get("src") or ("https://www.douyin.com/user/" + uid0 if uid0 else "")
 
-        # 只有抖音号 / 昵称（没 ID 也没链接）→ 先搜出真实主页
+        # 只有 Douyin 号 / 昵称（没 ID 也没链接）→ 先搜出真实主页
         if not url:
             kw = (acc.get("kw") or acc.get("uniq") or acc.get("nick") or "").strip()
             if not kw:
@@ -1898,7 +1999,7 @@ class App:
             return
         if not self.accounts:
             messagebox.showinfo("还没加账号", "先在 ① 里添加要备份的账号。\n\n"
-                                            "可以直接打抖音号或昵称，程序会自己去搜。")
+                                            "可以直接打 Douyin 号或昵称，程序会自己去搜。")
             return
         if not find_browser():
             messagebox.showerror("缺少浏览器", "没有找到 Microsoft Edge 或 Chrome。\n"
@@ -2129,7 +2230,7 @@ class App:
             return
         stale = self.failq.stale_count()
         if stale:
-            self.log("⚠ 有 %d 个失败项搁了一天以上，抖音的播放地址多半已经过期（会报 403）。"
+            self.log("⚠ 有 %d 个失败项搁了一天以上，Douyin 的播放地址多半已经过期（会报 403）。"
                      "这种直接重新采集那个号更快，别死磕。" % stale)
         self.busy = True
         self.stop_flag = False
@@ -2187,8 +2288,22 @@ class App:
     # ================= 其他 =================
     # ================= 关于 / 更新 =================
     def _open_url(self, url):
-        """只放行白名单里的地址，别的一律不打开"""
-        if not any(url.startswith(p) for p in ALLOW_PREFIX):
+        """只放行白名单里的地址，别的一律不打开
+
+        按「协议 + 主机 + 路径前缀」三段都比，不是简单 startswith，
+        免得 lalan-journal-xxx 这种蹭前缀的地址混过去。
+        """
+        ok = False
+        low = (url or "").strip()
+        if low.startswith("https://"):
+            host, _, path = low[8:].partition("/")
+            host = host.lower()
+            path = "/" + path
+            if host in ("github.com", "www.github.com"):
+                ok = path == "/lalan-journal" or path.startswith("/lalan-journal/")
+            elif host == "lalan-journal.github.io":
+                ok = True
+        if not ok:
             self.log("已拦下不在名单里的地址：%s" % url)
             return
         try:
@@ -2208,8 +2323,22 @@ class App:
             pass
         self._about_win = AboutWindow(self)
 
-    def check_update(self, cb=None):
-        """按下才发这一次 GET；版本判断只说两句话"""
+    def open_disclaimer(self):
+        try:
+            w = getattr(self, "_disc_win", None)
+            if w is not None and w.winfo_exists():
+                w.lift()
+                w.focus_force()
+                return
+        except Exception:
+            pass
+        self._disc_win = DisclaimerWindow(self)
+
+    def check_update(self, cb=None, on_new=None):
+        """按下才发这一次 GET；版本判断只说两句话
+
+        on_new(tag)：查到更高的版本时回调一次，给「升级」按钮点亮用。
+        """
         if getattr(self, "_upd_busy", False):
             return
         self._upd_busy = True
@@ -2224,6 +2353,7 @@ class App:
 
         def work():
             txt = "暂时查不到版本信息，稍后再试。"
+            _found = ""
             try:
                 req = urllib.request.Request(
                     API_LATEST,
@@ -2233,12 +2363,22 @@ class App:
                     j = json.loads(r.read().decode("utf-8", "replace"))
                 tag = str(j.get("tag_name") or "").strip().lstrip("vV")
                 if tag:
+                    _found = tag
                     txt = ("已是最新。" if tag == VERSION
-                           else "有新版本 %s，去官方页面看看。" % tag)
+                           else "有新版本 %s，点「升级」去官方页面看看。" % tag)
             except Exception:
                 pass
             self._upd_busy = False
-            self.ui(lambda: _say(txt))
+
+            def done():
+                if on_new and _found and _found != VERSION:
+                    try:
+                        on_new(_found)
+                    except Exception:
+                        pass
+                _say(txt)
+
+            self.ui(done)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -2246,7 +2386,7 @@ class App:
         messagebox.showinfo(
             "%s 使用说明" % APP_TITLE,
             "① 添加要备份的账号（可以加很多个）\n"
-            "   · 直接打抖音号（如 91718726759）或昵称 → 点「添加」，程序自己去搜；\n"
+            "   · 直接打 Douyin 号（如 91718726759）或昵称 → 点「添加」，程序自己去搜；\n"
             "     搜到多个同名账号会弹窗让你选，绝不替你猜。\n"
             "   · 也可以粘主页链接或分享文案。\n"
             "   · 列表里点一下 →「删除选中」删掉；「清空列表」全部清掉。\n"
@@ -2265,7 +2405,7 @@ class App:
             "· 平时不联网，不经过任何服务器，不上传任何数据；\n"
             "  只有点「检查更新」时才发一次 GET，不带标识、不传内容。\n"
             "· 采集时别在那个浏览器窗口里手动滚动，会打断它。\n"
-            "· 一次下太多（几百个）可能被抖音限速，歇几分钟点「重试失败项」。")
+            "· 一次下太多（几百个）可能被 Douyin 限速，歇几分钟点「重试失败项」。")
 
     def on_close(self):
         if getattr(self, "_closing", False):
