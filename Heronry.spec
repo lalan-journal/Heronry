@@ -4,7 +4,7 @@ from PyInstaller.utils.hooks import collect_submodules
 hiddenimports = []
 hiddenimports += collect_submodules('engine')
 # 函数内 import 的东西 PyInstaller 常漏，显式钉住
-hiddenimports += ['winreg', 'ssl', '_ssl', 'http.client',
+hiddenimports += ['i18n', 'winreg', 'ssl', '_ssl', 'http.client',
                   'urllib.request', 'urllib.error', 'urllib.parse',
                   'socket', 'base64', 'csv',
                   'tkinter', 'tkinter.ttk', 'tkinter.filedialog', 'tkinter.messagebox']
