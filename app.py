@@ -24,9 +24,10 @@ from engine.failq import FailQueue
 from engine.meta import Meta
 from engine.store import Store, app_dir
 from engine.vault import Vault
+from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
@@ -39,22 +40,91 @@ ALLOW_PREFIX = ("https://github.com/lalan-journal",
                 "https://lalan-journal.github.io/")
 
 # ---------- 配色 ----------
-BG = "#161823"
-PANEL = "#1f2129"
-PANEL2 = "#1a1c24"
-LINE = "#2b2e3a"
-FG = "#e9eaee"
-MUTED = "#8b90a0"
-CYAN = "#25f4ee"
-RED = "#fe2c55"
-GREEN = "#37d67a"
-ORANGE = "#ffb454"
+# 两套调色板：名字不变，只换值。切主题就是改这批全局值 + 重建一次界面。
+PALETTES = {
+    "dark": {
+        "BG": "#161823", "PANEL": "#1f2129", "PANEL2": "#1a1c24", "LINE": "#2b2e3a",
+        "FG": "#e9eaee", "MUTED": "#8b90a0", "CYAN": "#25f4ee", "RED": "#fe2c55",
+        "GREEN": "#37d67a", "ORANGE": "#ffb454",
+        "BTN": "#2a2d38", "ON_ACCENT": "#06181c",
+        "SB": "#33363f", "SB_ARROW": "#4b4f5c", "SB_ACT": "#3d414d",
+        "DIM": "#5d6272", "LOGFG": "#8f95a6", "HOVER": "#7ff9f4", "DISABLED": "#5b6070",
+    },
+    "light": {
+        "BG": "#f2f3f5", "PANEL": "#ffffff", "PANEL2": "#f7f8fa", "LINE": "#e1e5ea",
+        "FG": "#1d2129", "MUTED": "#6b7280", "CYAN": "#0b8079", "RED": "#d92b4b",
+        "GREEN": "#128a4d", "ORANGE": "#a8620a",
+        "BTN": "#ecf0f4", "ON_ACCENT": "#ffffff",
+        "SB": "#d7dce3", "SB_ARROW": "#8b929c", "SB_ACT": "#c3c9d3",
+        "DIM": "#9aa1ad", "LOGFG": "#4a5261", "HOVER": "#096b65", "DISABLED": "#b3b9c4",
+    },
+}
+THEME = "dark"
+
+
+def apply_theme(name):
+    """把调色板的值写进模块全局；界面重建时读到的就是新的"""
+    global THEME
+    THEME = "light" if name == "light" else "dark"
+    globals().update(PALETTES[THEME])
+    return THEME
+
+
+# 这里同时把 BG/PANEL/CYAN… 这批名字注入模块（后面到处引用）
+apply_theme("dark")
+
+
+# ---------- 界面偏好（深色/浅色、中/英） ----------
+def _pref_file():
+    return os.path.join(app_dir(), "settings.json")
+
+
+def load_prefs():
+    """读上次的界面偏好；读不出来就深色 + 中文"""
+    try:
+        with open(_pref_file(), "r", encoding="utf-8") as f:
+            j = json.load(f) or {}
+    except Exception:
+        j = {}
+    theme = apply_theme(j.get("theme") or "dark")
+    lang = set_lang(j.get("lang") or "zh")
+    return {"theme": theme, "lang": lang}
+
+
+def save_prefs(theme=None, lang=None):
+    """只改传进来的那项，别把另一项冲掉"""
+    cur = {}
+    try:
+        with open(_pref_file(), "r", encoding="utf-8") as f:
+            cur = json.load(f) or {}
+            if not isinstance(cur, dict):
+                cur = {}
+    except Exception:
+        cur = {}
+    if theme:
+        cur["theme"] = theme
+    if lang:
+        cur["lang"] = lang
+    try:
+        with open(_pref_file(), "w", encoding="utf-8") as f:
+            json.dump(cur, f, ensure_ascii=False, indent=1)
+    except Exception:
+        pass
+    return cur
 
 FONT = ("Microsoft YaHei UI", 10)
 FONT_S = ("Microsoft YaHei UI", 9)
 FONT_B = ("Microsoft YaHei UI", 10, "bold")
 FONT_T = ("Microsoft YaHei UI", 15, "bold")
 MONO = ("Consolas", 9)
+
+
+def _fans(n):
+    """粉丝数：中文按「万」，英文按 k，两边都读得惯"""
+    n = int(n or 0)
+    if get_lang() == "en":
+        return ("%.1fk fans" % (n / 1000.0)) if n >= 10000 else ("%d fans" % n)
+    return (tr("%.1f 万粉") % (n / 10000.0)) if n >= 10000 else (tr("%d 粉") % n)
 
 
 def _ds(ts):
@@ -98,20 +168,20 @@ class UserPicker(tk.Toplevel):
         super().__init__(master)
         self.result = None
         self.users = users
-        self.title("选择要备份的账号")
+        self.title(tr("选择要备份的账号"))
         self.configure(bg=BG)
         self.resizable(False, False)
         self.transient(master)
 
-        tk.Label(self, text="搜索「%s」找到 %d 个账号" % (keyword, len(users)),
+        tk.Label(self, text=tr("搜索「%s」找到 %d 个账号") % (keyword, len(users)),
                  bg=BG, fg=CYAN, font=FONT_B).pack(anchor="w", padx=14, pady=(12, 2))
-        tk.Label(self, text="按住 Ctrl 可以多选；双击直接确定", bg=BG, fg=MUTED,
+        tk.Label(self, text=tr("按住 Ctrl 可以多选；双击直接确定"), bg=BG, fg=MUTED,
                  font=FONT_S).pack(anchor="w", padx=14, pady=(0, 8))
 
         wrap = tk.Frame(self, bg=PANEL2, highlightthickness=1, highlightbackground=LINE)
         wrap.pack(fill="both", expand=True, padx=14)
         self.lb = tk.Listbox(wrap, bg=PANEL2, fg=FG, selectbackground=CYAN,
-                             selectforeground="#06181c", font=FONT, bd=0,
+                             selectforeground=ON_ACCENT, font=FONT, bd=0,
                              highlightthickness=0, activestyle="none",
                              selectmode="extended", height=12)
         sb = ttk.Scrollbar(wrap, command=self.lb.yview, style="Dark.Vertical.TScrollbar")
@@ -120,9 +190,8 @@ class UserPicker(tk.Toplevel):
         self.lb.pack(side="left", fill="both", expand=True, padx=4, pady=4)
 
         for u in users:
-            fans = u.get("fans") or 0
-            ftxt = ("%.1f 万粉" % (fans / 10000.0)) if fans >= 10000 else ("%d 粉" % fans)
-            uniq = u.get("uniq") or "无 Douyin 号"
+            ftxt = _fans(u.get("fans"))
+            uniq = u.get("uniq") or tr("无 Douyin 号")
             self.lb.insert("end", "%s    · %s · %s" % (u.get("nick") or "?", uniq, ftxt))
         self.lb.selection_set(0)
         self.lb.bind("<Double-Button-1>", lambda e: self._ok())
@@ -130,11 +199,11 @@ class UserPicker(tk.Toplevel):
 
         row = tk.Frame(self, bg=BG)
         row.pack(fill="x", padx=14, pady=12)
-        ok = tk.Button(row, text="确定", command=self._ok, bg=CYAN, fg="#06181c",
+        ok = tk.Button(row, text=tr("确定"), command=self._ok, bg=CYAN, fg=ON_ACCENT,
                        relief="flat", bd=0, font=FONT_B, padx=18, pady=7,
                        cursor="hand2", highlightthickness=0)
         ok.pack(side="right")
-        tk.Button(row, text="取消", command=self.destroy, bg=PANEL2, fg=FG,
+        tk.Button(row, text=tr("取消"), command=self.destroy, bg=PANEL2, fg=FG,
                   relief="flat", bd=0, font=FONT_S, padx=14, pady=7,
                   cursor="hand2", highlightthickness=0).pack(side="right", padx=8)
 
@@ -168,22 +237,22 @@ class ImportReview(tk.Toplevel):
         super().__init__(master)
         self.result = None
         self.rows = rows                       # [{sel,nick,uniq,uid,src,kw,note}]
-        self.title("核对要导入的账号")
+        self.title(tr("核对要导入的账号"))
         self.configure(bg=BG)
         self.resizable(True, True)
         self.transient(master)
 
         ok_n = sum(1 for r in rows if r.get("uid"))
-        tk.Label(self, text="从「%s」认出 %d 个账号" % (filename, len(rows)),
+        tk.Label(self, text=tr("从「%s」认出 %d 个账号") % (filename, len(rows)),
                  bg=BG, fg=CYAN, font=FONT_B).pack(anchor="w", padx=14, pady=(12, 2))
-        tk.Label(self, text="点一下某行可以取消 / 恢复勾选。认错人的一定要点掉，"
-                            "否则会下错一整批作品。",
+        tk.Label(self, text=tr("点一下某行可以取消 / 恢复勾选。认错人的一定要点掉，"
+                            "否则会下错一整批作品。"),
                  bg=BG, fg=MUTED, font=FONT_S).pack(anchor="w", padx=14, pady=(0, 8))
 
         wrap = tk.Frame(self, bg=PANEL2, highlightthickness=1, highlightbackground=LINE)
         wrap.pack(fill="both", expand=True, padx=14)
         self.lb = tk.Listbox(wrap, bg=PANEL2, fg=FG, selectbackground=CYAN,
-                             selectforeground="#06181c", font=FONT, bd=0,
+                             selectforeground=ON_ACCENT, font=FONT, bd=0,
                              highlightthickness=0, activestyle="none",
                              selectmode="browse", height=14)
         sb = ttk.Scrollbar(wrap, command=self.lb.yview, style="Dark.Vertical.TScrollbar")
@@ -195,17 +264,17 @@ class ImportReview(tk.Toplevel):
 
         row = tk.Frame(self, bg=BG)
         row.pack(fill="x", padx=14, pady=12)
-        ok = tk.Button(row, text="确定导入", command=self._ok, bg=CYAN, fg="#06181c",
+        ok = tk.Button(row, text=tr("确定导入"), command=self._ok, bg=CYAN, fg=ON_ACCENT,
                        relief="flat", bd=0, font=FONT_B, padx=18, pady=7,
                        cursor="hand2", highlightthickness=0)
         ok.pack(side="right")
-        tk.Button(row, text="取消", command=self.destroy, bg=PANEL2, fg=FG,
+        tk.Button(row, text=tr("取消"), command=self.destroy, bg=PANEL2, fg=FG,
                   relief="flat", bd=0, font=FONT_S, padx=14, pady=7,
                   cursor="hand2", highlightthickness=0).pack(side="right", padx=8)
-        tk.Button(row, text="全不选", command=lambda: self._all(False), bg=PANEL2, fg=FG,
+        tk.Button(row, text=tr("全不选"), command=lambda: self._all(False), bg=PANEL2, fg=FG,
                   relief="flat", bd=0, font=FONT_S, padx=12, pady=7,
                   cursor="hand2", highlightthickness=0).pack(side="left")
-        tk.Button(row, text="全选", command=lambda: self._all(True), bg=PANEL2, fg=FG,
+        tk.Button(row, text=tr("全选"), command=lambda: self._all(True), bg=PANEL2, fg=FG,
                   relief="flat", bd=0, font=FONT_S, padx=12, pady=7,
                   cursor="hand2", highlightthickness=0).pack(side="left", padx=(0, 6))
         self.cnt = tk.Label(row, text="", bg=BG, fg=MUTED, font=FONT_S)
@@ -233,11 +302,11 @@ class ImportReview(tk.Toplevel):
         for i, r in enumerate(self.rows):
             mark = "☑" if r.get("sel") else "☐"
             if r.get("uid"):
-                who = "%s　Douyin 号 %s" % (r.get("nick") or "（未知）", r.get("uniq") or "—")
+                who = tr("%s　Douyin 号 %s") % (r.get("nick") or tr("（未知）"), r.get("uniq") or "—")
             elif r.get("src"):
-                who = "%s　主页链接（采集时解析）" % (r.get("nick") or "—")
+                who = tr("%s　主页链接（采集时解析）") % (r.get("nick") or "—")
             else:
-                who = "（没搜到这个人，勾上也只会在采集时再试）"
+                who = tr("（没搜到这个人，勾上也只会在采集时再试）")
             src = r.get("kw") or ""
             if len(src) > 26:
                 src = "…" + src[-24:]
@@ -247,7 +316,7 @@ class ImportReview(tk.Toplevel):
                 self.lb.itemconfig(i, foreground=MUTED)
         self.lb.yview_moveto(pos)
         n = sum(1 for r in self.rows if r.get("sel"))
-        self.cnt.configure(text="共 %d 个，勾了 %d 个" % (len(self.rows), n))
+        self.cnt.configure(text=tr("共 %d 个，勾了 %d 个") % (len(self.rows), n))
 
     def _hit(self, ev):
         i = self.lb.nearest(ev.y)
@@ -291,19 +360,19 @@ class ImportReview(tk.Toplevel):
 class VaultWindow(tk.Toplevel):
     """账号库：谁下过、下了多少、什么时候下的、落在哪个目录，一搜就出来"""
 
-    COLS = (("status", "状态", 62, "center"),
-            ("nick", "作者昵称", 150, "w"),
-            ("uniq", "Douyin 号", 134, "w"),
-            ("work", "最近作品", 90, "center"),
-            ("count", "下载数", 66, "center"),
-            ("last", "最近下载", 108, "center"),
-            ("dir", "保存目录", 250, "w"))
+    COLS = (("status", tr("状态"), 62, "center"),
+            ("nick", tr("作者昵称"), 150, "w"),
+            ("uniq", tr("Douyin 号"), 134, "w"),
+            ("work", tr("最近作品"), 90, "center"),
+            ("count", tr("下载数"), 66, "center"),
+            ("last", tr("最近下载"), 108, "center"),
+            ("dir", tr("保存目录"), 250, "w"))
 
     def __init__(self, app):
         tk.Toplevel.__init__(self, app.root)
         self.app = app
         self.vault = app.vault
-        self.title("账号库 · %s" % APP_TITLE)
+        self.title(tr("账号库 · %s") % APP_TITLE)
         self.configure(bg=BG)
         try:
             sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
@@ -329,7 +398,7 @@ class VaultWindow(tk.Toplevel):
             st.configure("Vault.Treeview.Heading", background=PANEL, foreground=CYAN,
                          font=FONT_S, relief="flat", borderwidth=0, padding=(6, 6))
             st.map("Vault.Treeview",
-                   background=[("selected", CYAN)], foreground=[("selected", "#06181c")])
+                   background=[("selected", CYAN)], foreground=[("selected", ON_ACCENT)])
         except Exception:
             pass
 
@@ -338,33 +407,33 @@ class VaultWindow(tk.Toplevel):
 
         head = tk.Frame(wrap, bg=PANEL)
         head.pack(fill="x", padx=12, pady=(10, 6))
-        tk.Label(head, text="账号库", bg=PANEL, fg=CYAN, font=FONT_B).pack(side="left")
+        tk.Label(head, text=tr("账号库"), bg=PANEL, fg=CYAN, font=FONT_B).pack(side="left")
         self.stat = tk.Label(head, text="", bg=PANEL, fg=MUTED, font=FONT_S)
         self.stat.pack(side="left", padx=10)
 
         row = tk.Frame(wrap, bg=PANEL)
         row.pack(fill="x", padx=12)
-        tk.Label(row, text="搜", bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        tk.Label(row, text=tr("搜"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.kw_var = tk.StringVar()
         e = tk.Entry(row, textvariable=self.kw_var, bg=PANEL2, fg=FG, insertbackground=CYAN,
                      relief="flat", bd=0, font=FONT, highlightthickness=1,
                      highlightbackground=LINE, highlightcolor=CYAN)
         e.pack(side="left", fill="x", expand=True, padx=(6, 6), ipady=4)
         e.bind("<KeyRelease>", lambda ev: self.refresh())
-        tk.Button(row, text="清空", command=lambda: (self.kw_var.set(""), self.refresh()),
+        tk.Button(row, text=tr("清空"), command=lambda: (self.kw_var.set(""), self.refresh()),
                   bg=PANEL2, fg=FG, relief="flat", bd=0, font=FONT_S, cursor="hand2",
                   padx=10, pady=4, highlightthickness=0).pack(side="left")
-        tk.Label(wrap, text="可搜昵称、Douyin 号、保存目录、来源；双击一行 = 加进采集列表",
+        tk.Label(wrap, text=tr("可搜昵称、Douyin 号、保存目录、来源；双击一行 = 加进采集列表"),
                  bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", padx=12, pady=(4, 4))
 
         flt = tk.Frame(wrap, bg=PANEL)
         flt.pack(fill="x", padx=12, pady=(0, 6))
-        tk.Label(flt, text="只看", bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        tk.Label(flt, text=tr("只看"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.filter_var = tk.StringVar(value="")
         self._flt_btns = {}
         for val, txt in (("", "全部"), ("重点", "★ 重点"), ("正常", "正常"),
                          ("冷", "冷门"), ("停更", "停更"), ("空", "无作品"), ("失效", "失效")):
-            b = tk.Radiobutton(flt, text=txt, variable=self.filter_var, value=val,
+            b = tk.Radiobutton(flt, text=tr(txt), variable=self.filter_var, value=val,
                                command=self.refresh, bg=PANEL, fg=FG, selectcolor=PANEL2,
                                activebackground=PANEL, activeforeground=CYAN,
                                font=FONT_S, bd=0, highlightthickness=0, indicatoron=0,
@@ -378,7 +447,7 @@ class VaultWindow(tk.Toplevel):
                                  show="headings", style="Vault.Treeview",
                                  selectmode="extended")
         for key, title, w, anchor in self.COLS:
-            self.tree.heading(key, text=title, anchor=anchor)
+            self.tree.heading(key, text=tr(title), anchor=anchor)
             self.tree.column(key, width=w, anchor=anchor,
                              stretch=(key == "dir"))
         sb = ttk.Scrollbar(box, command=self.tree.yview, style="Dark.Vertical.TScrollbar")
@@ -389,18 +458,18 @@ class VaultWindow(tk.Toplevel):
 
         bar = tk.Frame(wrap, bg=PANEL)
         bar.pack(fill="x", padx=12, pady=(8, 12))
-        self._b(bar, "加进采集列表", self.add_to_list, "primary").pack(side="left")
-        self._b(bar, "打开目录", self.open_dir, "normal").pack(side="left", padx=6)
-        self._b(bar, "复制主页链接", self.copy_url, "normal").pack(side="left")
-        self._b(bar, "下载明细", self.show_runs, "normal").pack(side="left", padx=6)
-        self._b(bar, "导出 CSV", self.export_csv, "normal").pack(side="left")
-        self._b(bar, "删除档案", self.remove_one, "ghost").pack(side="right")
-        self._b(bar, "清理失效", self.purge_dead, "ghost").pack(side="right", padx=6)
-        self._b(bar, "清理无作品", self.purge_empty, "ghost").pack(side="right")
+        self._b(bar, tr("加进采集列表"), self.add_to_list, "primary").pack(side="left")
+        self._b(bar, tr("打开目录"), self.open_dir, "normal").pack(side="left", padx=6)
+        self._b(bar, tr("复制主页链接"), self.copy_url, "normal").pack(side="left")
+        self._b(bar, tr("下载明细"), self.show_runs, "normal").pack(side="left", padx=6)
+        self._b(bar, tr("导出 CSV"), self.export_csv, "normal").pack(side="left")
+        self._b(bar, tr("删除档案"), self.remove_one, "ghost").pack(side="right")
+        self._b(bar, tr("清理失效"), self.purge_dead, "ghost").pack(side="right", padx=6)
+        self._b(bar, tr("清理无作品"), self.purge_empty, "ghost").pack(side="right")
 
     def _b(self, parent, text, cmd, kind="normal"):
-        bg = {"normal": "#2a2d38", "primary": CYAN, "ghost": PANEL2}[kind]
-        fg = "#06181c" if kind == "primary" else FG
+        bg = {"normal": BTN, "primary": CYAN, "ghost": PANEL2}[kind]
+        fg = ON_ACCENT if kind == "primary" else FG
         return tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg,
                          activebackground=bg, activeforeground=fg, relief="flat", bd=0,
                          font=FONT_B if kind == "primary" else FONT_S,
@@ -411,18 +480,18 @@ class VaultWindow(tk.Toplevel):
         self.tree.delete(*self.tree.get_children())
         # 状态配色：重点绿、失效灰、无作品更灰
         self.tree.tag_configure("重点", foreground=GREEN)
-        self.tree.tag_configure("失效", foreground="#5d6272")
-        self.tree.tag_configure("空", foreground="#5d6272")
+        self.tree.tag_configure("失效", foreground=DIM)
+        self.tree.tag_configure("空", foreground=DIM)
         self.tree.tag_configure("停更", foreground=MUTED)
 
         rows = self.vault.rows(self.kw_var.get(), self.filter_var.get())
         for k, r in rows:
             n = int(r.get("count") or 0)
-            last = r.get("last") or ("（未下载）" if r.get("seen") else "")
-            st = r.get("status") or "未体检"
+            last = r.get("last") or (tr("（未下载）") if r.get("seen") else "")
+            st = r.get("status") or tr("未体检")
             self.tree.insert("", "end", iid=k, tags=(st,),
-                             values=("★" + st if st == "重点" else st,
-                                     r.get("nick") or "（未知）",
+                             values=(("★ " + tr(st)) if st == "重点" else tr(st),
+                                     r.get("nick") or tr("（未知）"),
                                      r.get("uniq") or "—",
                                      r.get("last_work") or "—",
                                      ("%d" % n) if n else "—",
@@ -432,14 +501,14 @@ class VaultWindow(tk.Toplevel):
         total_n, total_f = self.vault.totals()
         c = self.vault.counts_by_status()
         parts = []
-        for s, label in (("重点", "重点"), ("正常", "正常"), ("冷", "冷门"),
-                         ("停更", "停更"), ("空", "无作品"), ("失效", "失效")):
+        for s, label in (("重点", tr("重点")), ("正常", tr("正常")), ("冷", tr("冷门")),
+                         ("停更", tr("停更")), ("空", tr("无作品")), ("失效", tr("失效"))):
             if c.get(s):
                 parts.append("%s %d" % (label, c[s]))
         self.stat.configure(
-            text="共 %d 个 · 累计 %d 个文件　|　%s%s"
-                 % (total_n, total_f, "　".join(parts) or "还没体检过",
-                    ("　（筛出 %d）" % len(rows)) if (self.kw_var.get().strip()
+            text=tr("共 %d 个 · 累计 %d 个文件　|　%s%s")
+                 % (total_n, total_f, "　".join(parts) or tr("还没体检过"),
+                    (tr("　（筛出 %d）") % len(rows)) if (self.kw_var.get().strip()
                                                   or self.filter_var.get()) else ""))
 
     def _sel_recs(self):
@@ -454,7 +523,7 @@ class VaultWindow(tk.Toplevel):
     def add_to_list(self):
         recs = self._sel_recs()
         if not recs:
-            messagebox.showinfo("提示", "先在表格里点一行（Ctrl 可以多选）。", parent=self)
+            messagebox.showinfo(tr("提示"), tr("先在表格里点一行（Ctrl 可以多选）。"), parent=self)
             return
         n0 = len(self.app.accounts)
         for _k, r in recs:
@@ -466,52 +535,52 @@ class VaultWindow(tk.Toplevel):
                 self.app._add_account({"nick": r.get("nick") or "", "uid": "",
                                        "uniq": r["uniq"], "kw": r["uniq"], "src": ""})
         added = len(self.app.accounts) - n0
-        self.app.log("从账号库加入 %d 个账号（列表原有 %d 个）" % (added, n0))
-        self.app.set_status("已从账号库加入 %d 个" % added, GREEN)
+        self.app.log(tr("从账号库加入 %d 个账号（列表原有 %d 个）") % (added, n0))
+        self.app.set_status(tr("已从账号库加入 %d 个") % added, GREEN)
 
     def open_dir(self):
         recs = self._sel_recs()
         if not recs:
-            messagebox.showinfo("提示", "先选一个账号。", parent=self)
+            messagebox.showinfo(tr("提示"), tr("先选一个账号。"), parent=self)
             return
         d = recs[0][1].get("dir") or ""
         if d and os.path.isdir(d):
             os.startfile(d)
         elif d:
-            messagebox.showwarning("目录不在了", "记录里的目录已不存在：\n%s" % d, parent=self)
+            messagebox.showwarning(tr("目录不在了"), tr("记录里的目录已不存在：\n%s") % d, parent=self)
         else:
-            messagebox.showinfo("还没下载过", "这个账号在本机还没有下载记录。", parent=self)
+            messagebox.showinfo(tr("还没下载过"), tr("这个账号在本机还没有下载记录。"), parent=self)
 
     def copy_url(self):
         recs = self._sel_recs()
         if not recs:
-            messagebox.showinfo("提示", "先选一个账号。", parent=self)
+            messagebox.showinfo(tr("提示"), tr("先选一个账号。"), parent=self)
             return
         r = recs[0][1]
         url = r.get("url") or ("https://www.douyin.com/user/" + (r.get("sec_uid") or ""))
         self.clipboard_clear()
         self.clipboard_append(url)
-        self.app.log("已复制：%s" % url)
+        self.app.log(tr("已复制：%s") % url)
 
     def show_runs(self):
         recs = self._sel_recs()
         if not recs:
-            messagebox.showinfo("提示", "先选一个账号。", parent=self)
+            messagebox.showinfo(tr("提示"), tr("先选一个账号。"), parent=self)
             return
         r = recs[0][1]
         runs = r.get("runs") or []
         if not runs:
-            messagebox.showinfo("没有下载记录", "「%s」还没有下载过东西。" % (r.get("nick") or "这个号"),
+            messagebox.showinfo(tr("没有下载记录"), tr("「%s」还没有下载过东西。") % (r.get("nick") or tr("这个号")),
                                 parent=self)
             return
         top = tk.Toplevel(self)
-        top.title("下载明细 · %s" % (r.get("nick") or ""))
+        top.title(tr("下载明细 · %s") % (r.get("nick") or ""))
         top.configure(bg=BG)
         top.geometry("620x360")
-        tk.Label(top, text="%s　Douyin 号 %s"
-                 % (r.get("nick") or "（未知）", r.get("uniq") or "—"),
+        tk.Label(top, text=tr("%s　Douyin 号 %s")
+                 % (r.get("nick") or tr("（未知）"), r.get("uniq") or "—"),
                  bg=BG, fg=CYAN, font=FONT_B).pack(anchor="w", padx=12, pady=(10, 4))
-        tk.Label(top, text="累计 %s 个文件（视频 %s / 图文 %s）"
+        tk.Label(top, text=tr("累计 %s 个文件（视频 %s / 图文 %s）")
                  % (r.get("count") or 0, r.get("videos") or 0, r.get("images") or 0),
                  bg=BG, fg=MUTED, font=FONT_S).pack(anchor="w", padx=12)
         body = tk.Text(top, bg=PANEL2, fg=FG, relief="flat", bd=0, font=MONO,
@@ -521,22 +590,22 @@ class VaultWindow(tk.Toplevel):
         sb.pack(side="right", fill="y", pady=(6, 10))
         body.pack(fill="both", expand=True, padx=12, pady=(6, 10))
         for it in runs:
-            body.insert("end", "%s   %4s 个   %s\n"
+            body.insert("end", tr("%s   %4s 个   %s\n")
                         % (it.get("t") or "", it.get("n") or 0, it.get("dir") or ""))
         body.configure(state="disabled")
 
     def remove_one(self):
         recs = self._sel_recs()
         if not recs:
-            messagebox.showinfo("提示", "先选一个账号。", parent=self)
+            messagebox.showinfo(tr("提示"), tr("先选一个账号。"), parent=self)
             return
-        names = "、".join((r.get("nick") or r.get("uniq") or "未命名") for _k, r in recs[:5])
+        names = "、".join((r.get("nick") or r.get("uniq") or tr("未命名")) for _k, r in recs[:5])
         if len(recs) > 5:
-            names += " 等 %d 个" % len(recs)
+            names += tr(" 等 %d 个") % len(recs)
         if not messagebox.askokcancel(
-                "删除档案",
-                "从账号库里删掉「%s」的档案？\n\n"
-                "只删这条记录，硬盘里的视频文件一个都不动。" % names, parent=self):
+                tr("删除档案"),
+                tr("从账号库里删掉「%s」的档案？\n\n"
+                "只删这条记录，硬盘里的视频文件一个都不动。") % names, parent=self):
             return
         for k, _r in recs:
             self.vault.remove(k)
@@ -547,50 +616,50 @@ class VaultWindow(tk.Toplevel):
                    if (r.get("status") or "") in statuses and int(r.get("count") or 0) == 0]
         if not targets:
             messagebox.showinfo(
-                "没有可清理的",
-                "当前没有「%s」状态的空档案。\n\n%s" % (label, hint), parent=self)
+                tr("没有可清理的"),
+                tr("当前没有「%s」状态的空档案。\n\n%s") % (label, hint), parent=self)
             return
-        names = "、".join((r.get("nick") or r.get("uniq") or "未命名") for _k, r in targets[:8])
+        names = "、".join((r.get("nick") or r.get("uniq") or tr("未命名")) for _k, r in targets[:8])
         if len(targets) > 8:
-            names += " 等 %d 个" % len(targets)
+            names += tr(" 等 %d 个") % len(targets)
         if not messagebox.askokcancel(
-                "清理 %d 个档案" % len(targets),
-                "将删掉这些档案（只是记录，硬盘里的文件一个不动）：\n\n%s\n\n%s"
+                tr("清理 %d 个档案") % len(targets),
+                tr("将删掉这些档案（只是记录，硬盘里的文件一个不动）：\n\n%s\n\n%s")
                 % (names, hint), parent=self):
             return
         killed = self.vault.purge(statuses, keep_downloaded=True)
-        self.app.log("账号库清理：删掉 %d 个「%s」档案" % (len(killed), label))
+        self.app.log(tr("账号库清理：删掉 %d 个「%s」档案") % (len(killed), label))
         self.refresh()
 
     def purge_dead(self):
-        self._purge(("失效",), "失效",
-                    "判定依据：主页打不开 / 账号已注销 / 主页没内容。")
+        self._purge(("失效",), tr("失效"),
+                    tr("判定依据：主页打不开 / 账号已注销 / 主页没内容。"))
 
     def purge_empty(self):
-        self._purge(("空",), "无作品",
-                    "这些号在旧软件里一条作品都没采到（可能私密、可能只是当时没采到）。"
-                    "下过东西的不会被删。")
+        self._purge(("空",), tr("无作品"),
+                    tr("这些号在旧软件里一条作品都没采到（可能私密、可能只是当时没采到）。"
+                    "下过东西的不会被删。"))
 
     def export_csv(self):
         p = filedialog.asksaveasfilename(
-            parent=self, title="导出账号库", defaultextension=".csv",
-            initialfile="账号库-%s.csv" % time.strftime("%Y%m%d"),
-            filetypes=[("CSV 表格", "*.csv")])
+            parent=self, title=tr("导出账号库"), defaultextension=".csv",
+            initialfile=tr("账号库-%s.csv") % time.strftime("%Y%m%d"),
+            filetypes=[(tr("CSV 表格"), "*.csv")])
         if not p:
             return
         n = self.vault.export_csv(p)
-        messagebox.showinfo("导出好了", "已导出 %d 个账号到：\n%s" % (n, p), parent=self)
+        messagebox.showinfo(tr("导出好了"), tr("已导出 %d 个账号到：\n%s") % (n, p), parent=self)
 
 
 class WorkWindow(tk.Toplevel):
     """作品库：每条下过的作品都能按文案找回来，双击直接播"""
 
-    COLS = (("date", "发布日期", 94, "center"),
-            ("desc", "文案", 380, "w"),
-            ("digg", "赞", 56, "center"),
-            ("cmt", "评论", 56, "center"),
-            ("kind", "类型", 52, "center"),
-            ("nick", "账号", 140, "w"))
+    COLS = (("date", tr("发布日期"), 94, "center"),
+            ("desc", tr("文案"), 380, "w"),
+            ("digg", tr("赞"), 62, "center"),
+            ("cmt", tr("评论"), 78, "center"),
+            ("kind", tr("类型"), 62, "center"),
+            ("nick", tr("账号"), 140, "w"))
 
     LIMIT = 3000
 
@@ -598,7 +667,7 @@ class WorkWindow(tk.Toplevel):
         tk.Toplevel.__init__(self, app.root)
         self.app = app
         self.meta = app.meta
-        self.title("作品库 · %s" % APP_TITLE)
+        self.title(tr("作品库 · %s") % APP_TITLE)
         self.configure(bg=BG)
         try:
             sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
@@ -623,7 +692,7 @@ class WorkWindow(tk.Toplevel):
             st.configure("Work.Treeview.Heading", background=PANEL, foreground=CYAN,
                          font=FONT_S, relief="flat", borderwidth=0, padding=(6, 6))
             st.map("Work.Treeview",
-                   background=[("selected", CYAN)], foreground=[("selected", "#06181c")])
+                   background=[("selected", CYAN)], foreground=[("selected", ON_ACCENT)])
         except Exception:
             pass
 
@@ -632,23 +701,23 @@ class WorkWindow(tk.Toplevel):
 
         head = tk.Frame(wrap, bg=PANEL)
         head.pack(fill="x", padx=12, pady=(10, 6))
-        tk.Label(head, text="作品库", bg=PANEL, fg=CYAN, font=FONT_B).pack(side="left")
+        tk.Label(head, text=tr("作品库"), bg=PANEL, fg=CYAN, font=FONT_B).pack(side="left")
         self.stat = tk.Label(head, text="", bg=PANEL, fg=MUTED, font=FONT_S)
         self.stat.pack(side="left", padx=10)
 
         row = tk.Frame(wrap, bg=PANEL)
         row.pack(fill="x", padx=12)
-        tk.Label(row, text="搜", bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        tk.Label(row, text=tr("搜"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.kw_var = tk.StringVar()
         e = tk.Entry(row, textvariable=self.kw_var, bg=PANEL2, fg=FG, insertbackground=CYAN,
                      relief="flat", bd=0, font=FONT, highlightthickness=1,
                      highlightbackground=LINE, highlightcolor=CYAN)
         e.pack(side="left", fill="x", expand=True, padx=(6, 6), ipady=4)
         e.bind("<KeyRelease>", lambda ev: self.refresh())
-        tk.Button(row, text="清空", command=lambda: (self.kw_var.set(""), self.refresh()),
+        tk.Button(row, text=tr("清空"), command=lambda: (self.kw_var.set(""), self.refresh()),
                   bg=PANEL2, fg=FG, relief="flat", bd=0, font=FONT_S, cursor="hand2",
                   padx=10, pady=4, highlightthickness=0).pack(side="left")
-        tk.Label(wrap, text="搜文案里的任意几个字，或者账号昵称；双击一行直接打开文件",
+        tk.Label(wrap, text=tr("搜文案里的任意几个字，或者账号昵称；双击一行直接打开文件"),
                  bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", padx=12, pady=(4, 6))
 
         box = tk.Frame(wrap, bg=PANEL2, highlightthickness=1, highlightbackground=LINE)
@@ -657,7 +726,7 @@ class WorkWindow(tk.Toplevel):
                                  show="headings", style="Work.Treeview",
                                  selectmode="extended")
         for key, title, w, anchor in self.COLS:
-            self.tree.heading(key, text=title, anchor=anchor)
+            self.tree.heading(key, text=tr(title), anchor=anchor)
             self.tree.column(key, width=w, anchor=anchor,
                              stretch=(key == "desc"))
         sb = ttk.Scrollbar(box, command=self.tree.yview, style="Dark.Vertical.TScrollbar")
@@ -668,15 +737,15 @@ class WorkWindow(tk.Toplevel):
 
         bar = tk.Frame(wrap, bg=PANEL)
         bar.pack(fill="x", padx=12, pady=(8, 12))
-        self._b(bar, "打开文件", self.open_file, "primary").pack(side="left")
-        self._b(bar, "打开所在目录", self.open_dir, "normal").pack(side="left", padx=6)
-        self._b(bar, "复制文案", self.copy_desc, "normal").pack(side="left")
-        self._b(bar, "导出 CSV", self.export_csv, "normal").pack(side="left", padx=6)
-        self._b(bar, "刷新", self.refresh, "ghost").pack(side="right")
+        self._b(bar, tr("打开文件"), self.open_file, "primary").pack(side="left")
+        self._b(bar, tr("打开所在目录"), self.open_dir, "normal").pack(side="left", padx=6)
+        self._b(bar, tr("复制文案"), self.copy_desc, "normal").pack(side="left")
+        self._b(bar, tr("导出 CSV"), self.export_csv, "normal").pack(side="left", padx=6)
+        self._b(bar, tr("刷新"), self.refresh, "ghost").pack(side="right")
 
     def _b(self, parent, text, cmd, kind="normal"):
-        bg = {"normal": "#2a2d38", "primary": CYAN, "ghost": PANEL2}[kind]
-        fg = "#06181c" if kind == "primary" else FG
+        bg = {"normal": BTN, "primary": CYAN, "ghost": PANEL2}[kind]
+        fg = ON_ACCENT if kind == "primary" else FG
         return tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg,
                          activebackground=bg, activeforeground=fg, relief="flat", bd=0,
                          font=FONT_B if kind == "primary" else FONT_S,
@@ -689,15 +758,15 @@ class WorkWindow(tk.Toplevel):
         for aid, r in rows:
             self.tree.insert("", "end", iid=aid, values=(
                 _ds(r.get("ct")),
-                r.get("desc") or "（无文案）",
+                r.get("desc") or tr("（无文案）"),
                 r.get("digg") or 0,
                 r.get("cmt") or 0,
-                "图文" if r.get("img") else "视频",
+                tr("图文") if r.get("img") else tr("视频"),
                 r.get("nick") or "—"))
         n, files = self.meta.totals()
-        extra = "　（筛出 %d 条%s）" % (len(rows), "，只显示最近 %d 条" % self.LIMIT
+        extra = tr("　（筛出 %d 条%s）") % (len(rows), tr("，只显示最近 %d 条") % self.LIMIT
                                      if len(rows) >= self.LIMIT else "") if kw else ""
-        self.stat.configure(text="共 %d 个作品 · %d 个文件%s" % (n, files, extra))
+        self.stat.configure(text=tr("共 %d 个作品 · %d 个文件%s") % (n, files, extra))
 
     def _sel(self):
         return (self.tree.selection() or [None])[0]
@@ -715,10 +784,10 @@ class WorkWindow(tk.Toplevel):
             try:
                 os.startfile(p)
             except Exception as e:
-                messagebox.showerror("打不开", str(e))
+                messagebox.showerror(tr("打不开"), str(e))
         else:
-            messagebox.showinfo("文件不在了",
-                                "这个文件可能被移动或删掉了。\n\n原路径：\n%s" % (p or "（没记录）"))
+            messagebox.showinfo(tr("文件不在了"),
+                                tr("这个文件可能被移动或删掉了。\n\n原路径：\n%s") % (p or tr("（没记录）")))
 
     def open_dir(self):
         aid = self._sel()
@@ -730,9 +799,9 @@ class WorkWindow(tk.Toplevel):
             try:
                 os.startfile(d)
             except Exception as e:
-                messagebox.showerror("打不开", str(e))
+                messagebox.showerror(tr("打不开"), str(e))
         else:
-            messagebox.showinfo("目录不在", "文件夹已经不存在了：\n%s" % (d or "（没记录）"))
+            messagebox.showinfo(tr("目录不在"), tr("文件夹已经不存在了：\n%s") % (d or tr("（没记录）")))
 
     def copy_desc(self):
         aid = self._sel()
@@ -741,28 +810,28 @@ class WorkWindow(tk.Toplevel):
         r = self.meta.get(aid) or {}
         txt = r.get("desc") or ""
         if not txt:
-            messagebox.showinfo("没有文案", "这条作品没有文案。")
+            messagebox.showinfo(tr("没有文案"), tr("这条作品没有文案。"))
             return
         self.clipboard_clear()
         self.clipboard_append(txt)
-        self.app.log("已复制文案：%s" % (txt[:40] + ("…" if len(txt) > 40 else "")))
+        self.app.log(tr("已复制文案：%s") % (txt[:40] + ("…" if len(txt) > 40 else "")))
 
     def export_csv(self):
         n, _f = self.meta.totals()
         if not n:
-            messagebox.showinfo("还没有记录", "还没下载过任何作品。")
+            messagebox.showinfo(tr("还没有记录"), tr("还没下载过任何作品。"))
             return
         p = filedialog.asksaveasfilename(
-            title="导出作品清单", defaultextension=".csv",
-            initialfile="作品库清单.csv", filetypes=[("CSV 表格", "*.csv")])
+            title=tr("导出作品清单"), defaultextension=".csv",
+            initialfile=tr("作品库清单.csv"), filetypes=[(tr("CSV 表格"), "*.csv")])
         if not p:
             return
         try:
             k = self.meta.export_csv(p, self.kw_var.get().strip())
-            self.app.log("已导出 %d 条作品记录 → %s" % (k, p))
-            messagebox.showinfo("导出好了", "共 %d 条，存到：\n%s" % (k, p))
+            self.app.log(tr("已导出 %d 条作品记录 → %s") % (k, p))
+            messagebox.showinfo(tr("导出好了"), tr("共 %d 条，存到：\n%s") % (k, p))
         except Exception as e:
-            messagebox.showerror("导出失败", str(e))
+            messagebox.showerror(tr("导出失败"), str(e))
 
 
 class Bar(tk.Frame):
@@ -790,7 +859,7 @@ class AboutWindow(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app.root)
         self.app = app
-        self.title("关于 %s" % APP_TITLE)
+        self.title(tr("关于 %s") % APP_TITLE)
         self.configure(bg=BG)
         self.resizable(False, False)
         self.transient(app.root)
@@ -808,18 +877,18 @@ class AboutWindow(tk.Toplevel):
         tk.Label(head, text="v%s" % VERSION, bg=BG, fg=MUTED,
                  font=FONT).pack(side="left", padx=(10, 0), pady=(10, 0))
 
-        tk.Label(pad, text="把账号里的公开作品，按日期存到本地。",
+        tk.Label(pad, text=tr("把账号里的公开作品，按日期存到本地。"),
                  bg=BG, fg=FG, font=FONT, anchor="w").pack(fill="x", pady=(6, 0))
 
         row = tk.Frame(pad, bg=BG)
         row.pack(fill="x", pady=(16, 0))
-        app._btn(row, "打开 GitHub 仓库", lambda: app._open_url(REPO_URL),
+        app._btn(row, tr("打开 GitHub 仓库"), lambda: app._open_url(REPO_URL),
                  "primary").pack(side="left")
-        app._btn(row, "检查更新", self._check, "normal").pack(side="left", padx=8)
-        self._btn_up = app._btn(row, "升级", self._upgrade, "ghost")
+        app._btn(row, tr("检查更新"), self._check, "normal").pack(side="left", padx=8)
+        self._btn_up = app._btn(row, tr("升级"), self._upgrade, "ghost")
         self._btn_up.pack(side="left")
-        self._btn_up.configure(state="disabled", disabledforeground="#5b6070")
-        app._btn(row, "更多小工具", lambda: app._open_url(SITE_URL),
+        self._btn_up.configure(state="disabled", disabledforeground=DISABLED)
+        app._btn(row, tr("更多小工具"), lambda: app._open_url(SITE_URL),
                  "normal").pack(side="left", padx=(8, 0))
 
         tk.Label(pad, textvariable=self._upd, bg=BG, fg=ORANGE, font=FONT_S,
@@ -839,26 +908,26 @@ class AboutWindow(tk.Toplevel):
             tk.Label(pad, text=text, bg=BG, fg=fg, font=font, anchor="w",
                      justify="left", wraplength=wrap).pack(fill="x", pady=gap)
 
-        para("把 Douyin 账号主页上公开可见的作品（视频、图文）存到你自己电脑里，"
-             "按日期归档，下过的自动跳过，多账号排队。", gap=(0, 8))
-        para("平时不联网。只有你点「检查更新」时，程序才发一次 GET 到 "
-             "api.github.com，不带标识、不传任何内容。", gap=(0, 8))
-        para("采集时用的是系统自带的 Edge，登录状态只存在本机这个目录里。",
+        para(tr("把 Douyin 账号主页上公开可见的作品（视频、图文）存到你自己电脑里，"
+             "按日期归档，下过的自动跳过，多账号排队。"), gap=(0, 8))
+        para(tr("平时不联网。只有你点「检查更新」时，程序才发一次 GET 到 "
+             "api.github.com，不带标识、不传任何内容。"), gap=(0, 8))
+        para(tr("采集时用的是系统自带的 Edge，登录状态只存在本机这个目录里。"),
              gap=(0, 16))
 
-        para("许可", fg=FG, font=FONT_B, gap=(0, 8))
-        para("本软件以 MIT 许可发布。欢迎任何人 fork、修改、再分发——包括做成"
+        para(tr("许可"), fg=FG, font=FONT_B, gap=(0, 8))
+        para(tr("本软件以 MIT 许可发布。欢迎任何人 fork、修改、再分发——包括做成"
              "你自己的版本，都不用事先告知作者。官方构建只在本仓库的 Releases "
-             "发布；其它账号下的同名项目由各自的作者维护，版本号与构建也由他们决定。",
+             "发布；其它账号下的同名项目由各自的作者维护，版本号与构建也由他们决定。"),
              gap=(0, 10))
-        para("Copyright (c) 2026 永远的兰兰 (Lanlan Eternal)", fg=FG, gap=(0, 10))
-        para("许可要求就两条，两样都在这份包里：上面那行版权署名，和 MIT 许可"
-             "全文（LICENSE 文件）。", gap=(0, 18))
-        para("© 永远的兰兰 · Lanlan Eternal", fg=FG, font=FONT_B)
+        para(tr("Copyright (c) 2026 永远的兰兰 (Lanlan Eternal)"), fg=FG, gap=(0, 10))
+        para(tr("许可要求就两条，两样都在这份包里：上面那行版权署名，和 MIT 许可"
+             "全文（LICENSE 文件）。"), gap=(0, 18))
+        para(tr("© 永远的兰兰 · Lanlan Eternal"), fg=FG, font=FONT_B)
 
         def _c():
             self.destroy()
-        app._btn(pad, "关闭", _c, "ghost").pack(anchor="e", pady=(22, 2))
+        app._btn(pad, tr("关闭"), _c, "ghost").pack(anchor="e", pady=(22, 2))
 
         # 挂在主窗右侧偏上，别压住主窗
         self.update_idletasks()
@@ -878,15 +947,15 @@ class AboutWindow(tk.Toplevel):
             pass
 
     def _check(self):
-        self._upd.set("正在查…")
+        self._upd.set(tr("正在查…"))
         self._btn_up.configure(state="disabled")
-        self._btn_up.configure(text="升级")
+        self._btn_up.configure(text=tr("升级"))
         self.app.check_update(self._upd.set, self._found_new)
 
     def _found_new(self, tag):
         """查到更高的版本，才把升级按钮点亮"""
         self._new_tag = tag
-        self._btn_up.configure(state="normal", text="升级到 %s" % tag)
+        self._btn_up.configure(state="normal", text=tr("升级到 %s") % tag)
 
     def _upgrade(self):
         self.app._open_url(RELEASES_URL)
@@ -900,7 +969,7 @@ class DisclaimerWindow(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app.root)
         self.app = app
-        self.title("免责声明")
+        self.title(tr("免责声明"))
         self.configure(bg=BG)
         self.resizable(False, False)
         self.transient(app.root)
@@ -909,16 +978,16 @@ class DisclaimerWindow(tk.Toplevel):
         pad.pack(fill="both", expand=True, padx=22, pady=18)
         wrap = self.W - 44
 
-        tk.Label(pad, text="免责声明", bg=BG, fg=CYAN, font=FONT_T,
+        tk.Label(pad, text=tr("免责声明"), bg=BG, fg=CYAN, font=FONT_T,
                  anchor="w").pack(fill="x")
         tk.Frame(pad, bg=LINE, height=1).pack(fill="x", pady=(10, 12))
 
         items = [
-            ("做什么", "把你在浏览器里本来就能看到的公开作品，在你自己的电脑上存一份。"),
-            ("只备份你有权保存的内容", "转载、二次发布、商用，请自己先取得授权。"),
-            ("不碰平台", "不破解、不绕过登录、不改动平台上的任何数据；用的是你自己扫码的登录状态。"),
-            ("下载节奏自己节制", "别让平台和作者的服务器多扛额外的压力。"),
-            ("按原样提供", "软件以 MIT 许可发布，不附带任何形式的担保；使用中产生的后果由使用者承担。"),
+            (tr("做什么"), tr("把你在浏览器里本来就能看到的公开作品，在你自己的电脑上存一份。")),
+            (tr("只备份你有权保存的内容"), tr("转载、二次发布、商用，请自己先取得授权。")),
+            (tr("不碰平台"), tr("不破解、不绕过登录、不改动平台上的任何数据；用的是你自己扫码的登录状态。")),
+            (tr("下载节奏自己节制"), tr("别让平台和作者的服务器多扛额外的压力。")),
+            (tr("按原样提供"), tr("软件以 MIT 许可发布，不附带任何形式的担保；使用中产生的后果由使用者承担。")),
         ]
         for head, body in items:
             tk.Label(pad, text=head, bg=BG, fg=FG, font=FONT_B, anchor="w",
@@ -927,12 +996,12 @@ class DisclaimerWindow(tk.Toplevel):
                      justify="left", wraplength=wrap).pack(fill="x", pady=(0, 10))
 
         tk.Frame(pad, bg=LINE, height=1).pack(fill="x", pady=(2, 12))
-        tk.Label(pad, text="官方构建只在本仓库的 Releases 发布。", bg=BG, fg=MUTED,
+        tk.Label(pad, text=tr("官方构建只在本仓库的 Releases 发布。"), bg=BG, fg=MUTED,
                  font=FONT_S, anchor="w").pack(fill="x", pady=(0, 6))
-        tk.Label(pad, text="© 永远的兰兰 · Lanlan Eternal", bg=BG, fg=FG,
+        tk.Label(pad, text=tr("© 永远的兰兰 · Lanlan Eternal"), bg=BG, fg=FG,
                  font=FONT_B, anchor="w").pack(fill="x")
 
-        app._btn(pad, "关闭", self.destroy, "ghost").pack(anchor="e", pady=(18, 2))
+        app._btn(pad, tr("关闭"), self.destroy, "ghost").pack(anchor="e", pady=(18, 2))
 
         self.update_idletasks()
         try:
@@ -1005,8 +1074,8 @@ class App:
             pass
 
     def _btn(self, parent, text, cmd, kind="normal", width=None):
-        bg = {"normal": "#2a2d38", "primary": CYAN, "go": RED, "ghost": PANEL2}[kind]
-        fg = "#06181c" if kind == "primary" else ("#ffffff" if kind == "go" else FG)
+        bg = {"normal": BTN, "primary": CYAN, "go": RED, "ghost": PANEL2}[kind]
+        fg = ON_ACCENT if kind == "primary" else ("#ffffff" if kind == "go" else FG)
         b = tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg,
                       activebackground=bg, activeforeground=fg,
                       relief="flat", bd=0, font=FONT_B if kind != "ghost" else FONT_S,
@@ -1036,34 +1105,165 @@ class App:
         return outer, body, head
 
     def _build_menu(self):
-        """菜单栏：文件 / 帮助，四项都从这儿能点到"""
+        """菜单栏：文件 / 显示 / 帮助，四项功能都从这儿能点到"""
         m = tk.Menu(self.root)
 
         fm = tk.Menu(m, tearoff=0)
-        fm.add_command(label="打开下载目录", command=self._open_download_dir)
+        fm.add_command(label=tr("打开下载目录"), command=self._open_download_dir)
         fm.add_separator()
-        fm.add_command(label="退出", command=self.on_close)
-        m.add_cascade(label="文件", menu=fm)
+        fm.add_command(label=tr("退出"), command=self.on_close)
+        m.add_cascade(label=tr("文件"), menu=fm)
+
+        vm = tk.Menu(m, tearoff=0)
+        self._theme_var = tk.StringVar(value=THEME)
+        vm.add_radiobutton(label=tr("深色模式"), variable=self._theme_var, value="dark",
+                           command=lambda: self.switch_theme("dark"))
+        vm.add_radiobutton(label=tr("浅色模式"), variable=self._theme_var, value="light",
+                           command=lambda: self.switch_theme("light"))
+        vm.add_separator()
+        self._lang_var = tk.StringVar(value=get_lang())
+        vm.add_radiobutton(label="中文", variable=self._lang_var, value="zh",
+                           command=lambda: self.switch_lang("zh"))
+        vm.add_radiobutton(label="English", variable=self._lang_var, value="en",
+                           command=lambda: self.switch_lang("en"))
+        m.add_cascade(label=tr("显示"), menu=vm)
 
         hm = tk.Menu(m, tearoff=0)
-        hm.add_command(label="使用说明", command=self.show_help)
-        hm.add_command(label="免责声明", command=self.open_disclaimer)
+        hm.add_command(label=tr("使用说明"), command=self.show_help)
+        hm.add_command(label=tr("免责声明"), command=self.open_disclaimer)
         hm.add_separator()
-        hm.add_command(label="检查更新", command=self._menu_check_update)
-        hm.add_command(label="关于", command=self.open_about)
-        m.add_cascade(label="帮助", menu=hm)
+        hm.add_command(label=tr("检查更新"), command=self._menu_check_update)
+        hm.add_command(label=tr("关于"), command=self.open_about)
+        m.add_cascade(label=tr("帮助"), menu=hm)
 
         self.root.config(menu=m)
+
+    # ---------- 主题 / 语言 ----------
+    def switch_theme(self, name):
+        name = "light" if name == "light" else "dark"
+        if name == THEME:
+            return
+        apply_theme(name)
+        save_prefs(theme=name)
+        self._rebuild_ui()
+
+    def switch_lang(self, code):
+        old = get_lang()
+        new = set_lang(code)
+        if new == old:
+            return
+        save_prefs(lang=new)
+        self._rebuild_ui()
+
+    def _rebuild_ui(self):
+        """换主题 / 换语言后整体重画一遍；输入框、日志、状态、开着的子窗都留住"""
+        keep = {}
+        for k in ("url_var", "max_var", "want_var", "type_var", "skip_var", "month_var",
+                  "from_var", "to_var", "dir_var", "pace_var"):
+            v = getattr(self, k, None)
+            try:
+                keep[k] = v.get()
+            except Exception:
+                pass
+        try:
+            log_txt = self.log_text.get("1.0", "end").strip("\n")
+        except Exception:
+            log_txt = ""
+        try:
+            status = self.status_lbl.cget("text")
+        except Exception:
+            status = ""
+        clip = ""
+        try:
+            if self.clip_bar.winfo_ismapped():
+                clip = self.clip_bar.cget("text")
+        except Exception:
+            pass
+
+        # 子窗还是旧配色，先记下哪些开着，重画完再按新配色开回来
+        opened = []
+        for attr in ("_vault_win", "_work_win", "_about_win", "_disc_win"):
+            w = getattr(self, attr, None)
+            try:
+                if w is not None and w.winfo_exists():
+                    opened.append(attr)
+                    w.destroy()
+            except Exception:
+                pass
+            setattr(self, attr, None)
+
+        try:
+            self.root.config(menu="")
+        except Exception:
+            pass
+        for w in list(self.root.winfo_children()):
+            try:
+                w.destroy()
+            except Exception:
+                pass
+        try:
+            self.root.configure(bg=BG)
+        except Exception:
+            pass
+
+        self._build_menu()
+        self._build()
+        for k, v in keep.items():
+            try:
+                getattr(self, k).set(v)
+            except Exception:
+                pass
+        if log_txt:
+            try:
+                self.log_text.configure(state="normal")
+                self.log_text.insert("1.0", log_txt + "\n")
+                self.log_text.see("end")
+                self.log_text.configure(state="disabled")
+            except Exception:
+                pass
+        if status:
+            try:
+                self.status_lbl.configure(text=tr(status))
+            except Exception:
+                pass
+        if clip:
+            try:
+                self.clip_bar.configure(text=clip)
+                self.clip_bar.pack(fill="x", pady=(0, 6), before=self.acc_box)
+            except Exception:
+                pass
+        try:
+            self.refresh_accounts()
+        except Exception:
+            pass
+        try:
+            self.refresh_stat()
+        except Exception:
+            pass
+        try:
+            self._upd_retry_btn()
+        except Exception:
+            pass
+        for attr in opened:
+            fn = {"_vault_win": self.open_vault, "_work_win": self.open_works,
+                  "_about_win": self.open_about, "_disc_win": self.open_disclaimer}.get(attr)
+            try:
+                if fn:
+                    fn()
+            except Exception:
+                pass
+        self.log(tr("界面已切换：%s / %s") % (tr("深色模式") if THEME == "dark" else tr("浅色模式"),
+                                         "English" if get_lang() == "en" else "中文"))
 
     def _open_download_dir(self):
         try:
             os.makedirs(self.download_dir, exist_ok=True)
             os.startfile(self.download_dir)
         except Exception as e:
-            self.log("打不开下载目录：%s" % e)
+            self.log(tr("打不开下载目录：%s") % e)
 
     def _menu_check_update(self):
-        self.check_update(lambda t: messagebox.showinfo("检查更新", t, parent=self.root))
+        self.check_update(lambda t: messagebox.showinfo(tr("检查更新"), t, parent=self.root))
 
     def _build(self):
         root = self.root
@@ -1078,11 +1278,11 @@ class App:
             st.configure("Dl.Horizontal.TProgressbar", background=CYAN, troughcolor=PANEL2,
                          bordercolor=LINE, lightcolor=CYAN, darkcolor=CYAN, thickness=14)
             # tk 原生 Scrollbar 在 Windows 上忽略背景色，会戳出白条，改用 ttk 自定义
-            st.configure("Dark.Vertical.TScrollbar", background="#33363f", troughcolor=PANEL2,
-                         bordercolor=PANEL2, arrowcolor="#4b4f5c", darkcolor="#33363f",
-                         lightcolor="#33363f", gripcount=0, arrowsize=12, width=10)
+            st.configure("Dark.Vertical.TScrollbar", background=SB, troughcolor=PANEL2,
+                         bordercolor=PANEL2, arrowcolor=SB_ARROW, darkcolor=SB,
+                         lightcolor=SB, gripcount=0, arrowsize=12, width=10)
             st.map("Dark.Vertical.TScrollbar",
-                   background=[("active", "#3d414d"), ("pressed", CYAN)])
+                   background=[("active", SB_ACT), ("pressed", CYAN)])
         except Exception:
             pass
 
@@ -1090,19 +1290,19 @@ class App:
         top = tk.Frame(root, bg=BG)
         top.pack(fill="x", padx=16, pady=(12, 6))
         tk.Label(top, text="Heronry", bg=BG, fg=CYAN, font=FONT_T).pack(side="left")
-        tk.Label(top, text="内容备份", bg=BG, fg=FG, font=FONT_T).pack(side="left", padx=(8, 0))
-        tk.Label(top, text="本地运行 · 只有点「检查更新」才联网一次", bg=BG, fg=MUTED,
+        tk.Label(top, text=tr("内容备份"), bg=BG, fg=FG, font=FONT_T).pack(side="left", padx=(8, 0))
+        tk.Label(top, text=tr("本地运行 · 仅「检查更新」时联网一次"), bg=BG, fg=MUTED,
                  font=FONT_S).pack(side="left", padx=10)
-        self._btn(top, "关于", self.open_about, "ghost").pack(side="right")
-        self._btn(top, "免责", self.open_disclaimer, "ghost").pack(side="right", padx=(0, 8))
-        self._btn(top, "使用说明", self.show_help, "ghost").pack(side="right", padx=(0, 8))
-        self._btn(top, "作品库", self.open_works, "normal").pack(side="right", padx=(0, 8))
-        self._btn(top, "账号库", self.open_vault, "primary").pack(side="right", padx=(0, 8))
+        self._btn(top, tr("关于"), self.open_about, "ghost").pack(side="right")
+        self._btn(top, tr("免责"), self.open_disclaimer, "ghost").pack(side="right", padx=(0, 8))
+        self._btn(top, tr("使用说明"), self.show_help, "ghost").pack(side="right", padx=(0, 8))
+        self._btn(top, tr("作品库"), self.open_works, "normal").pack(side="right", padx=(0, 8))
+        self._btn(top, tr("账号库"), self.open_vault, "primary").pack(side="right", padx=(0, 8))
 
         # ---------- ① 账号列表 ----------
-        card1, body1, head1 = self._card(root, "① 添加要备份的账号（可以加多个）")
+        card1, body1, head1 = self._card(root, tr("① 添加要备份的账号（可以加多个）"))
         card1.pack(fill="x", padx=16, pady=(4, 8))
-        self.status_lbl = tk.Label(head1, text="● 未连接", bg=PANEL, fg=MUTED, font=FONT_S)
+        self.status_lbl = tk.Label(head1, text=tr("● 未连接"), bg=PANEL, fg=MUTED, font=FONT_S)
         self.status_lbl.pack(side="right")
 
         row = tk.Frame(body1, bg=PANEL)
@@ -1111,10 +1311,10 @@ class App:
         e = self._entry(row, self.url_var)
         e.pack(side="left", fill="x", expand=True, ipady=5)
         e.bind("<Return>", lambda ev: self.add_account())
-        self.btn_add = self._btn(row, "添加", self.add_account, "primary")
+        self.btn_add = self._btn(row, tr("添加"), self.add_account, "primary")
         self.btn_add.pack(side="left", padx=(8, 0))
 
-        tk.Label(body1, text="粘主页链接 / 分享文案，或直接打 Douyin 号、昵称（如 91718726759）",
+        tk.Label(body1, text=tr("粘主页链接 / 分享文案，或直接打 Douyin 号、昵称（如 91718726759）"),
                  bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 5))
 
         # 剪贴板里发现 Douyin 链接时，这里冒出一条可点的提示（不弹窗、不抢焦点）
@@ -1122,14 +1322,14 @@ class App:
                                  anchor="w", cursor="hand2", padx=9, pady=5,
                                  highlightthickness=1, highlightbackground=LINE)
         self.clip_bar.bind("<Button-1>", lambda ev: self._use_clip())
-        self.clip_bar.bind("<Enter>", lambda ev: self.clip_bar.configure(fg="#7ff9f4"))
+        self.clip_bar.bind("<Enter>", lambda ev: self.clip_bar.configure(fg=HOVER))
         self.clip_bar.bind("<Leave>", lambda ev: self.clip_bar.configure(fg=CYAN))
 
         lw = tk.Frame(body1, bg=PANEL2, highlightthickness=1, highlightbackground=LINE)
         lw.pack(fill="x")
         self.acc_box = lw
         self.acc_list = tk.Listbox(lw, bg=PANEL2, fg=FG, selectbackground=CYAN,
-                                   selectforeground="#06181c", font=FONT_S, height=4,
+                                   selectforeground=ON_ACCENT, font=FONT_S, height=4,
                                    bd=0, highlightthickness=0, activestyle="none",
                                    selectmode="extended")
         absb = ttk.Scrollbar(lw, command=self.acc_list.yview, style="Dark.Vertical.TScrollbar")
@@ -1139,98 +1339,98 @@ class App:
 
         row2 = tk.Frame(body1, bg=PANEL)
         row2.pack(fill="x", pady=(8, 0))
-        self.btn_import = self._btn(row2, "从文本导入", self.import_list, "primary")
+        self.btn_import = self._btn(row2, tr("从文本导入"), self.import_list, "primary")
         self.btn_import.pack(side="left")
-        self._btn(row2, "删除选中", self.remove_account, "ghost").pack(side="left", padx=(6, 0))
-        self._btn(row2, "清空列表", self.clear_accounts, "ghost").pack(side="left", padx=6)
-        self.acc_cnt = tk.Label(row2, text="共 0 个", bg=PANEL, fg=MUTED, font=FONT_S)
+        self._btn(row2, tr("删除选中"), self.remove_account, "ghost").pack(side="left", padx=(6, 0))
+        self._btn(row2, tr("清空列表"), self.clear_accounts, "ghost").pack(side="left", padx=6)
+        self.acc_cnt = tk.Label(row2, text=tr("共 0 个"), bg=PANEL, fg=MUTED, font=FONT_S)
         self.acc_cnt.pack(side="right")
-        self._btn(row2, "导出清单", self.export_list, "ghost").pack(side="right", padx=(0, 10))
+        self._btn(row2, tr("导出清单"), self.export_list, "ghost").pack(side="right", padx=(0, 10))
 
         row3 = tk.Frame(body1, bg=PANEL)
         row3.pack(fill="x", pady=(8, 0))
-        tk.Label(row3, text="每个号最多抓", bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        tk.Label(row3, text=tr("每个号最多抓"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.max_var = tk.StringVar(value="0")
         me = self._entry(row3, self.max_var, width=7)
         me.pack(side="left", padx=4, ipady=3)
-        tk.Label(row3, text="条（0 = 全部）", bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        tk.Label(row3, text=tr("条（0 = 全部）"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
 
-        tk.Label(row3, text="　抓取", bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        tk.Label(row3, text=tr("　抓取"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.want_var = tk.StringVar(value="post")
-        for val, txt in (("post", "该作者的作品"), ("favorite", "他的点赞")):
+        for val, txt in (("post", tr("该作者的作品")), ("favorite", tr("他的点赞"))):
             tk.Radiobutton(row3, text=txt, variable=self.want_var, value=val,
                            bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
                            activeforeground=CYAN, font=FONT_S, bd=0,
                            highlightthickness=0).pack(side="left")
 
-        self.mix_lbl = tk.Label(row3, text="视频 — / 图文 —",
+        self.mix_lbl = tk.Label(row3, text=tr("视频 — / 图文 —"),
                                 bg=PANEL, fg=MUTED, font=FONT_S, anchor="e")
         self.mix_lbl.pack(side="right")
 
         # ---------- ② 下载 ----------
-        card2, body2, head2 = self._card(root, "② 下载设置")
+        card2, body2, head2 = self._card(root, tr("② 下载设置"))
         card2.pack(fill="x", padx=16, pady=(0, 8))
-        self.done_lbl = tk.Label(head2, text="本地已记录 0 条", bg=PANEL, fg=MUTED, font=FONT_S)
+        self.done_lbl = tk.Label(head2, text=tr("本地已记录 0 条"), bg=PANEL, fg=MUTED, font=FONT_S)
         self.done_lbl.pack(side="right")
 
         r = tk.Frame(body2, bg=PANEL)
         r.pack(fill="x")
-        tk.Label(r, text="日期", bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        tk.Label(r, text=tr("日期"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.from_var = tk.StringVar()
         self.to_var = tk.StringVar()
         self._entry(r, self.from_var, width=12).pack(side="left", padx=(6, 0), ipady=3)
         tk.Label(r, text="→", bg=PANEL, fg=MUTED).pack(side="left", padx=4)
         self._entry(r, self.to_var, width=12).pack(side="left", ipady=3)
-        self._btn(r, "全部", self.fill_all_dates, "ghost").pack(side="left", padx=6)
-        tk.Label(r, text="格式 YYYY-MM-DD，留空表示不限", bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left", padx=6)
+        self._btn(r, tr("全部"), self.fill_all_dates, "ghost").pack(side="left", padx=6)
+        tk.Label(r, text=tr("格式 YYYY-MM-DD，留空表示不限"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left", padx=6)
 
         r2 = tk.Frame(body2, bg=PANEL)
         r2.pack(fill="x", pady=(8, 0))
-        tk.Label(r2, text="类型", bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        tk.Label(r2, text=tr("类型"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.type_var = tk.StringVar(value="all")
-        for val, txt in (("all", "视频 + 图文"), ("video", "只要视频"), ("image", "只要图文")):
+        for val, txt in (("all", tr("视频 + 图文")), ("video", tr("只要视频")), ("image", tr("只要图文"))):
             tk.Radiobutton(r2, text=txt, variable=self.type_var, value=val,
                            bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
                            activeforeground=CYAN, font=FONT_S, bd=0,
                            highlightthickness=0).pack(side="left", padx=(6, 0))
         self.skip_var = tk.BooleanVar(value=True)
-        tk.Checkbutton(r2, text="跳过已下载过的", variable=self.skip_var,
+        tk.Checkbutton(r2, text=tr("跳过已下载过的"), variable=self.skip_var,
                        bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
                        activeforeground=CYAN, font=FONT_S, bd=0,
                        highlightthickness=0).pack(side="right")
         self.month_var = tk.BooleanVar(value=True)
-        tk.Checkbutton(r2, text="按月分文件夹", variable=self.month_var,
+        tk.Checkbutton(r2, text=tr("按月分文件夹"), variable=self.month_var,
                        bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
                        activeforeground=CYAN, font=FONT_S, bd=0,
                        highlightthickness=0).pack(side="right", padx=(0, 10))
 
         r3 = tk.Frame(body2, bg=PANEL)
         r3.pack(fill="x", pady=(8, 0))
-        tk.Label(r3, text="保存到", bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        tk.Label(r3, text=tr("保存到"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.dir_var = tk.StringVar(value=self.download_dir)
         self._entry(r3, self.dir_var).pack(side="left", fill="x", expand=True, padx=6, ipady=3)
-        self._btn(r3, "更改", self.pick_dir, "ghost").pack(side="left")
+        self._btn(r3, tr("更改"), self.pick_dir, "ghost").pack(side="left")
 
         r3b = tk.Frame(body2, bg=PANEL)
         r3b.pack(fill="x", pady=(8, 0))
-        tk.Label(r3b, text="下载节奏", bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        tk.Label(r3b, text=tr("下载节奏"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.pace_var = tk.StringVar(value="standard")
-        for val, txt in (("slow", "保守（一个一个来）"), ("standard", "标准（推荐）"), ("fast", "快速")):
+        for val, txt in (("slow", tr("保守（一个一个来）")), ("standard", tr("标准（推荐）")), ("fast", tr("快速"))):
             tk.Radiobutton(r3b, text=txt, variable=self.pace_var, value=val,
                            bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
                            activeforeground=CYAN, font=FONT_S, bd=0,
                            highlightthickness=0).pack(side="left", padx=(6, 0))
-        tk.Label(r3b, text="慢一点不容易被限速", bg=PANEL, fg=MUTED, font=FONT_S).pack(side="right")
+        tk.Label(r3b, text=tr("慢一点不容易被限速"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="right")
 
         r4 = tk.Frame(body2, bg=PANEL)
         r4.pack(fill="x", pady=(10, 0))
-        self.btn_go = self._btn(r4, "全部采集并下载", self.start_batch, "go")
+        self.btn_go = self._btn(r4, tr("全部采集并下载"), self.start_batch, "go")
         self.btn_go.pack(side="left")
-        self.btn_stop = self._btn(r4, "停止", self.stop_collect, "ghost")
+        self.btn_stop = self._btn(r4, tr("停止"), self.stop_collect, "ghost")
         self.btn_stop.pack(side="left", padx=6)
         self.btn_stop.configure(state="disabled")
         _nf = len(self.pending_failed)
-        self.btn_retry = self._btn(r4, ("重试失败项(%d)" % _nf) if _nf else "重试失败项",
+        self.btn_retry = self._btn(r4, (tr("重试失败项(%d)") % _nf) if _nf else tr("重试失败项"),
                                    self.retry_failed, "ghost")
         self.btn_retry.pack(side="left")
         self.btn_retry.configure(state=("normal" if _nf else "disabled"))
@@ -1240,13 +1440,13 @@ class App:
         self.prog_lbl.pack(side="left")
 
         # ---------- 日志 ----------
-        card3, body3, head3 = self._card(root, "运行日志")
+        card3, body3, head3 = self._card(root, tr("运行日志"))
         card3.pack(fill="both", expand=True, padx=16, pady=(0, 10))
-        self._btn(head3, "打开下载目录", self.open_dir, "ghost").pack(side="right")
+        self._btn(head3, tr("打开下载目录"), self.open_dir, "ghost").pack(side="right")
 
         wrap = tk.Frame(body3, bg=PANEL2)
         wrap.pack(fill="both", expand=True)
-        self.log_text = tk.Text(wrap, bg=PANEL2, fg="#8f95a6", insertbackground=FG,
+        self.log_text = tk.Text(wrap, bg=PANEL2, fg=LOGFG, insertbackground=FG,
                                 relief="flat", bd=0, font=MONO, height=8, wrap="word",
                                 state="disabled", padx=8, pady=6)
         sb = ttk.Scrollbar(wrap, command=self.log_text.yview, style="Dark.Vertical.TScrollbar")
@@ -1300,39 +1500,39 @@ class App:
         if cts:
             rng = " · %s~%s" % (time.strftime("%Y-%m-%d", time.localtime(min(cts))),
                                 time.strftime("%Y-%m-%d", time.localtime(max(cts))))
-        self.mix_lbl.configure(text="本次采集 %d 条　视频 %d ／ 图文 %d%s" % (n, v, im, rng))
+        self.mix_lbl.configure(text=tr("本次采集 %d 条　视频 %d ／ 图文 %d%s") % (n, v, im, rng))
         if self.secuid:
             done = self.store.count(self.secuid, list(self.items.keys())) if n else self.store.count(self.secuid)
-            self.done_lbl.configure(text="该号本地已记录 %d 条" % done)
+            self.done_lbl.configure(text=tr("该号本地已记录 %d 条") % done)
 
     # ================= 账号列表 =================
     # ---------- 从文本 / Markdown 导入 ----------
     def import_list(self):
         if self.busy:
-            messagebox.showinfo("稍等一下", "正在批量采集 / 下载中，等这一轮跑完再导入。")
+            messagebox.showinfo(tr("稍等一下"), tr("正在批量采集 / 下载中，等这一轮跑完再导入。"))
             return
         p = filedialog.askopenfilename(
-            title="选择账号清单（记事本 / Markdown / CSV 都行）",
-            filetypes=[("文本文件", "*.txt *.md *.markdown *.csv *.log"),
-                       ("所有文件", "*.*")])
+            title=tr("选择账号清单（记事本 / Markdown / CSV 都行）"),
+            filetypes=[(tr("文本文件"), "*.txt *.md *.markdown *.csv *.log"),
+                       (tr("所有文件"), "*.*")])
         if not p:
             return
         try:
             from engine.importlist import parse_file
             entries, stat = parse_file(p)
         except Exception as e:
-            messagebox.showerror("读不了这个文件", "%s\n\n%s" % (p, e))
+            messagebox.showerror(tr("读不了这个文件"), "%s\n\n%s" % (p, e))
             return
         if not entries:
             messagebox.showinfo(
-                "没找到账号",
-                "这个文件里没解析出账号。\n\n"
+                tr("没找到账号"),
+                tr("这个文件里没解析出账号。\n\n"
                 "每行写一个就行，下面几种都认：\n"
                 "  91718726759\n"
                 "  小姐姐A：44556603912\n"
                 "  郭老师\n"
                 "  https://www.douyin.com/user/MS4w...\n"
-                "  - **[小美](链接)**  88776655443")
+                "  - **[小美](链接)**  88776655443"))
             return
 
         # 和已经在列表里的比对，别重复加
@@ -1354,8 +1554,8 @@ class App:
             todo.append(e)
 
         if not todo:
-            messagebox.showinfo("都是重复的",
-                                "文件里 %d 个账号，列表里全都有了。" % len(entries))
+            messagebox.showinfo(tr("都是重复的"),
+                                tr("文件里 %d 个账号，列表里全都有了。") % len(entries))
             return
 
         # 带主页链接的不用联网，信息是确定的
@@ -1369,7 +1569,7 @@ class App:
                          "uid": e["value"] if e["kind"] == "uid" else "",
                          "src": "" if e["kind"] == "uid" else e["value"],
                          "kw": e["value"],
-                         "note": "来自链接"})
+                         "note": tr("来自链接")})
 
         need = [e for e in todo if e["kind"] in ("uniq", "nick")]
 
@@ -1379,16 +1579,16 @@ class App:
         if not ready:
             for e in need:
                 rows.append({"sel": True, "nick": e.get("label") or "", "uniq": "",
-                             "uid": "", "src": "", "kw": e["value"], "note": "待识别"})
+                             "uid": "", "src": "", "kw": e["value"], "note": tr("待识别")})
             self._commit_rows(rows)
             n_unknown = sum(1 for r in rows if not r.get("uid"))
             if n_unknown:
                 messagebox.showinfo(
-                    "已导入",
-                    "全部 %d 个都加进列表了。\n\n"
+                    tr("已导入"),
+                    tr("全部 %d 个都加进列表了。\n\n"
                     "其中 %d 个只写了 Douyin 号 / 昵称，现在显示「待识别」，"
                     "程序正在后台起浏览器把名字认出来，认一个填一个，列表会自己刷新。\n\n"
-                    "认错的可以点一下那行，再按「删除选中」。"
+                    "认错的可以点一下那行，再按「删除选中」。")
                     % (len(rows), n_unknown))
                 threading.Thread(target=self._resolve_unknown, daemon=True).start()
             return
@@ -1399,27 +1599,27 @@ class App:
 
         est = max(3, int(len(need) * 3.6))
         ok_go = messagebox.askyesno(
-            "要不要先认一下名字",
-            "从文件里认出 %d 个账号，%s\n\n"
+            tr("要不要先认一下名字"),
+            tr("从文件里认出 %d 个账号，%s\n\n"
             "· 带主页链接的 %d 个：信息是确定的，不用搜\n"
             "· 只有 Douyin 号或昵称的 %d 个：搜一下就知道是谁，大概 %d 秒\n\n"
             "现在搜吗？\n"
-            "点「否」就直接导入，名字等采集时再自动识别。"
+            "点「否」就直接导入，名字等采集时再自动识别。")
             % (len(entries),
-               ("其中 %d 个和列表里重复，已跳过。" % dup) if dup else "",
+               (tr("其中 %d 个和列表里重复，已跳过。") % dup) if dup else "",
                len(rows), len(need), est))
         if not ok_go:
             for e in need:
                 rows.append({"sel": True, "nick": e.get("label") or "", "uniq": "",
-                             "uid": "", "src": "", "kw": e["value"], "note": "待识别"})
+                             "uid": "", "src": "", "kw": e["value"], "note": tr("待识别")})
             self._review(rows, p)
             return
 
         self.btn_add.configure(state="disabled")
         self.btn_import.configure(state="disabled")
-        self.set_status("正在搜索 %d 个账号…" % len(need), ORANGE, True)
+        self.set_status(tr("正在搜索 %d 个账号…") % len(need), ORANGE, True)
         self.log("")
-        self.log("==== 从文件导入：%s（%d 个待识别）====" % (os.path.basename(p), len(need)))
+        self.log(tr("==== 从文件导入：%s（%d 个待识别）====") % (os.path.basename(p), len(need)))
         threading.Thread(target=self._import_thread, args=(need, rows, p),
                          daemon=True).start()
 
@@ -1428,24 +1628,24 @@ class App:
             if not self._ensure_browser():
                 for e in need:
                     rows.append({"sel": True, "nick": e.get("label") or "", "uniq": "",
-                                 "uid": "", "src": "", "kw": e["value"], "note": "未识别"})
-                self.log("浏览器没起来，先全按原样导入")
+                                 "uid": "", "src": "", "kw": e["value"], "note": tr("未识别")})
+                self.log(tr("浏览器没起来，先全按原样导入"))
                 return
             from engine.search import search_users
             total = len(need)
             for i, e in enumerate(need, 1):
                 if self.stop_flag:
-                    self.log("已停止，剩下的不再搜")
+                    self.log(tr("已停止，剩下的不再搜"))
                     break
                 kw = e["value"]
                 self.ui(lambda i=i, t=total, kw=kw: self.set_status(
-                    "搜索中 %d/%d · %s" % (i, t, kw), CYAN, True))
-                self.log("[%d/%d] 搜「%s」…" % (i, total, kw))
+                    tr("搜索中 %d/%d · %s") % (i, t, kw), CYAN, True))
+                self.log(tr("[%d/%d] 搜「%s」…") % (i, total, kw))
                 try:
                     with self._search_lock:
                         users = search_users(self.cdp, kw, log=lambda m: None)
                 except Exception as ex:
-                    self.log("   搜索出错：%s" % ex)
+                    self.log(tr("   搜索出错：%s") % ex)
                     users = []
                 pick = self._best_match(users, e)
                 if pick:
@@ -1453,17 +1653,17 @@ class App:
                                  "nick": pick.get("nick") or "",
                                  "uniq": pick.get("uniq") or "",
                                  "uid": pick.get("uid") or "",
-                                 "src": "", "kw": kw, "note": "搜到的"})
+                                 "src": "", "kw": kw, "note": tr("搜到的")})
                     self.log("   ✓ %s%s" % (pick.get("nick") or "",
                                             ("（%s）" % pick["uniq"]) if pick.get("uniq") else ""))
                 else:
                     n = len(users or [])
                     rows.append({"sel": False, "nick": "", "uniq": "", "uid": "",
                                  "src": "", "kw": kw,
-                                 "note": ("搜到 %d 个同名" % n) if n else "搜不到"})
-                    self.log("   ✗ 没确定是哪一个（搜到 %d 个）" % n)
+                                 "note": (tr("搜到 %d 个同名") % n) if n else tr("搜不到")})
+                    self.log(tr("   ✗ 没确定是哪一个（搜到 %d 个）") % n)
         except Exception as e:
-            self.log("导入过程出错：%s" % e)
+            self.log(tr("导入过程出错：%s") % e)
         finally:
             self.ui(lambda: self._review(rows, path))
 
@@ -1482,31 +1682,31 @@ class App:
         if not todo:
             return
         if not self._ensure_browser():
-            self.log("浏览器没起来，名字暂时不认了；采集时会再试")
+            self.log(tr("浏览器没起来，名字暂时不认了；采集时会再试"))
             return
         from engine.search import search_users
         n = len(todo)
-        self.log("开始认名字：%d 个待识别" % n)
+        self.log(tr("开始认名字：%d 个待识别") % n)
         got = 0
         for i, acc in enumerate(todo, 1):
             if self.busy:
-                self.log("已经开始采集了，剩下的名字交给采集流程处理")
+                self.log(tr("已经开始采集了，剩下的名字交给采集流程处理"))
                 break
             kw = acc.get("kw") or acc.get("uniq") or ""
             if not kw:
                 continue
             self.ui(lambda i=i, kw=kw: self.set_status(
-                "认名字 %d/%d · %s" % (i, n, kw), CYAN, True))
+                tr("认名字 %d/%d · %s") % (i, n, kw), CYAN, True))
             try:
                 with self._search_lock:
                     users = search_users(self.cdp, kw, log=lambda m: None)
             except Exception as ex:
-                self.log("  搜「%s」出错：%s" % (kw, ex))
+                self.log(tr("  搜「%s」出错：%s") % (kw, ex))
                 continue
             pick = self._best_match(users, {"value": kw,
                                             "label": acc.get("nick") or ""})
             if not pick:
-                self.log("  ✗「%s」没确定是哪个（搜到 %d 个同名）"
+                self.log(tr("  ✗「%s」没确定是哪个（搜到 %d 个同名）")
                          % (kw, len(users or [])))
                 continue
             acc["uid"] = pick.get("uid") or ""
@@ -1517,25 +1717,25 @@ class App:
             self.log("  ✓「%s」→ %s" % (kw, acc["nick"]))
             self.ui(self.refresh_accounts)
             self._save_accounts()
-        self.log("名字识别结束：%d 个认出 %d 个" % (n, got))
-        self.ui(lambda: self.set_status("识别完成", GREEN))
+        self.log(tr("名字识别结束：%d 个认出 %d 个") % (n, got))
+        self.ui(lambda: self.set_status(tr("识别完成"), GREEN))
 
     def _review(self, rows, path):
         self.btn_add.configure(state="normal")
         self.btn_import.configure(state="normal")
         if not rows:
-            self.set_status("没有可导入的", MUTED)
-            messagebox.showinfo("没有可导入的", "这个文件里的账号都已经在列表里了。")
+            self.set_status(tr("没有可导入的"), MUTED)
+            messagebox.showinfo(tr("没有可导入的"), tr("这个文件里的账号都已经在列表里了。"))
             return
         dlg = ImportReview(self.root, rows, os.path.basename(path))
         self.root.wait_window(dlg)
         picked = dlg.result or []
         self._commit_rows(picked)
         if picked:
-            self.set_status("导入完成，共 %d 个" % len(self.accounts), GREEN)
-            self.log("导入完成：这次加了 %d 个，列表共 %d 个" % (len(picked), len(self.accounts)))
+            self.set_status(tr("导入完成，共 %d 个") % len(self.accounts), GREEN)
+            self.log(tr("导入完成：这次加了 %d 个，列表共 %d 个") % (len(picked), len(self.accounts)))
         else:
-            self.set_status("已取消导入", MUTED)
+            self.set_status(tr("已取消导入"), MUTED)
 
     @staticmethod
     def _best_match(users, e):
@@ -1557,26 +1757,26 @@ class App:
 
     def export_list(self):
         if not self.accounts:
-            messagebox.showinfo("列表是空的", "先加几个账号再导出。")
+            messagebox.showinfo(tr("列表是空的"), tr("先加几个账号再导出。"))
             return
         p = filedialog.asksaveasfilename(
-            title="导出账号清单", defaultextension=".txt",
-            initialfile="Douyin-账号清单.txt",
-            filetypes=[("文本文件", "*.txt"), ("Markdown", "*.md")])
+            title=tr("导出账号清单"), defaultextension=".txt",
+            initialfile=tr("Douyin-账号清单.txt"),
+            filetypes=[(tr("文本文件"), "*.txt"), ("Markdown", "*.md")])
         if not p:
             return
         is_md = p.lower().endswith(".md")
-        lines = ["# Douyin 账号清单", ""] if is_md else ["Douyin 账号清单", ""]
+        lines = [tr("# Douyin 账号清单"), ""] if is_md else [tr("Douyin 账号清单"), ""]
         for i, a in enumerate(self.accounts, 1):
             name = a.get("nick") or ""
             uid, uq = a.get("uid") or "", a.get("uniq") or ""
             if uid:
                 if is_md:
                     lines.append("- %s：https://www.douyin.com/user/%s"
-                                 % (name or "账号%d" % i, uid))
+                                 % (name or tr("账号%d") % i, uid))
                 else:
                     lines.append("%s  https://www.douyin.com/user/%s"
-                                 % (name or "账号%d" % i, uid))
+                                 % (name or tr("账号%d") % i, uid))
             elif uq:
                 lines.append(("%s：%s" % (name, uq)) if name else uq)
             elif a.get("kw"):
@@ -1585,19 +1785,19 @@ class App:
             # utf-8-sig 带 BOM，记事本打开不会乱码
             with open(p, "w", encoding="utf-8-sig") as f:
                 f.write("\n".join(lines) + "\n")
-            self.log("已导出清单 → %s" % p)
-            messagebox.showinfo("导出好了", "存到：\n%s" % p)
+            self.log(tr("已导出清单 → %s") % p)
+            messagebox.showinfo(tr("导出好了"), tr("存到：\n%s") % p)
         except Exception as e:
-            messagebox.showerror("导出失败", str(e))
+            messagebox.showerror(tr("导出失败"), str(e))
 
     def add_account(self):
         text = self.url_var.get().strip()
         if not text:
-            messagebox.showinfo("提示", "先粘一个主页链接，或者直接打 Douyin 号 / 昵称。")
+            messagebox.showinfo(tr("提示"), tr("先粘一个主页链接，或者直接打 Douyin 号 / 昵称。"))
             return
         if not find_browser():
-            messagebox.showerror("缺少浏览器", "没有找到 Microsoft Edge 或 Chrome。\n"
-                                              "本程序借浏览器完成采集，请先安装 Edge（Windows 一般自带）。")
+            messagebox.showerror(tr("缺少浏览器"), tr("没有找到 Microsoft Edge 或 Chrome。\n"
+                                              "本程序借浏览器完成采集，请先安装 Edge（Windows 一般自带）。"))
             return
         url = extract_url(text)
         if url:
@@ -1610,7 +1810,7 @@ class App:
             self.url_var.set("")
             return
         self.btn_add.configure(state="disabled")
-        self.set_status("正在搜索「%s」…" % text, ORANGE, True)
+        self.set_status(tr("正在搜索「%s」…") % text, ORANGE, True)
         threading.Thread(target=self._search_thread, args=(text,), daemon=True).start()
 
     # ---------- 剪贴板 ----------
@@ -1642,7 +1842,7 @@ class App:
         self._clip_last = s
         self._clip_url = u
         short = u if len(u) <= 52 else u[:49] + "…"
-        self.clip_bar.configure(text="剪贴板里有个 Douyin 链接，点这里直接加入  %s" % short)
+        self.clip_bar.configure(text=tr("剪贴板里有个 Douyin 链接，点这里直接加入  %s") % short)
         if not self.clip_bar.winfo_ismapped():
             self.clip_bar.pack(fill="x", pady=(0, 6), before=self.acc_box)
 
@@ -1661,14 +1861,14 @@ class App:
             from engine.search import search_users
             users = search_users(self.cdp, kw, log=self.log)
             if not users:
-                self.log("没搜到「%s」——可能名字打错了，或者这个号设置了不让人搜到。" % kw)
-                self.ui(lambda: self.set_status("没搜到", RED))
+                self.log(tr("没搜到「%s」——可能名字打错了，或者这个号设置了不让人搜到。") % kw)
+                self.ui(lambda: self.set_status(tr("没搜到"), RED))
                 return
-            self.log("搜到 %d 个候选" % len(users))
+            self.log(tr("搜到 %d 个候选") % len(users))
             self.ui(lambda: self._pick_user(users, kw))
         except Exception as e:
-            self.log("搜索出错：%s" % e)
-            self.ui(lambda: self.set_status("搜索出错", RED))
+            self.log(tr("搜索出错：%s") % e)
+            self.ui(lambda: self.set_status(tr("搜索出错"), RED))
         finally:
             self.ui(lambda: self.btn_add.configure(state="normal"))
 
@@ -1676,11 +1876,11 @@ class App:
         exact = [u for u in users if u.get("uniq") and u["uniq"].lower() == kw.lower()]
         if len(users) == 1:
             self._add_account(users[0])
-            self.set_status("已添加", GREEN)
+            self.set_status(tr("已添加"), GREEN)
             return
         if len(exact) == 1:
             self._add_account(exact[0])
-            self.set_status("已添加", GREEN)
+            self.set_status(tr("已添加"), GREEN)
             return
         dlg = UserPicker(self.root, users, kw)
         self.root.wait_window(dlg)
@@ -1688,46 +1888,46 @@ class App:
         for u in picked:
             self._add_account(u)
         if picked:
-            self.set_status("已添加 %d 个" % len(picked), GREEN)
+            self.set_status(tr("已添加 %d 个") % len(picked), GREEN)
         else:
-            self.set_status("已取消", MUTED)
+            self.set_status(tr("已取消"), MUTED)
 
     def _add_account(self, u):
         uid = (u.get("uid") or "").strip()
         src = (u.get("src") or "").strip()
         for a in self.accounts:
             if uid and a.get("uid") == uid:
-                self.log("「%s」已经在列表里了" % (u.get("nick") or uid))
+                self.log(tr("「%s」已经在列表里了") % (u.get("nick") or uid))
                 return
             if src and a.get("src") == src:
-                self.log("这个链接已经在列表里了")
+                self.log(tr("这个链接已经在列表里了"))
                 return
         self.accounts.append({"nick": u.get("nick") or "", "uid": uid,
                               "uniq": u.get("uniq") or "", "src": src,
                               "kw": u.get("kw") or ""})
         self.refresh_accounts()
         self._save_accounts()
-        self.log("已添加：%s" % (u.get("nick") or uid or src or "（待识别）"))
+        self.log(tr("已添加：%s") % (u.get("nick") or uid or src or tr("（待识别）")))
 
     def refresh_accounts(self):
         self.acc_list.delete(0, "end")
         for i, a in enumerate(self.accounts):
-            name = a.get("nick") or "（待识别）"
-            tail = ("　Douyin 号 " + a["uniq"]) if a.get("uniq") else ""
+            name = a.get("nick") or tr("（待识别）")
+            tail = (tr("　Douyin 号 ") + a["uniq"]) if a.get("uniq") else ""
             if not a.get("uid"):
-                tail += "　[待识别]"
+                tail += tr("　[待识别]")
             self.acc_list.insert("end", "  %d. %s%s" % (i + 1, name, tail))
-        self.acc_cnt.configure(text="共 %d 个" % len(self.accounts))
+        self.acc_cnt.configure(text=tr("共 %d 个") % len(self.accounts))
 
     def remove_account(self):
         sel = list(self.acc_list.curselection())
         if not sel:
-            messagebox.showinfo("提示", "先在列表里点一下要删的账号（按住 Ctrl 可以多选）。")
+            messagebox.showinfo(tr("提示"), tr("先在列表里点一下要删的账号（按住 Ctrl 可以多选）。"))
             return
         for i in reversed(sel):
             if 0 <= i < len(self.accounts):
                 gone = self.accounts.pop(i)
-                self.log("已移除：%s" % (gone.get("nick") or gone.get("uid") or "（未命名）"))
+                self.log(tr("已移除：%s") % (gone.get("nick") or gone.get("uid") or tr("（未命名）")))
         self.refresh_accounts()
         self._save_accounts()
 
@@ -1735,8 +1935,8 @@ class App:
         if not self.accounts:
             return
         if not messagebox.askokcancel(
-                "清空列表",
-                "把列表里的 %d 个账号都清掉？\n\n只清列表，已经下到硬盘的文件不受影响。"
+                tr("清空列表"),
+                tr("把列表里的 %d 个账号都清掉？\n\n只清列表，已经下到硬盘的文件不受影响。")
                 % len(self.accounts)):
             return
         self.accounts = []
@@ -1758,9 +1958,9 @@ class App:
         try:
             n = self.vault.import_seed(p)
             if n:
-                self.log("账号库已建档 %d 个（从旧软件导出的名单导入）" % n)
+                self.log(tr("账号库已建档 %d 个（从旧软件导出的名单导入）") % n)
         except Exception as e:
-            self.log("账号库初始化失败：%s" % e)
+            self.log(tr("账号库初始化失败：%s") % e)
 
     def open_vault(self):
         try:
@@ -1809,39 +2009,39 @@ class App:
     def _ensure_browser(self):
         if self.browser and self.browser.alive() and self.cdp:
             return True
-        self.ui(lambda: self.set_status("正在启动浏览器…", ORANGE, True))
+        self.ui(lambda: self.set_status(tr("正在启动浏览器…"), ORANGE, True))
         try:
-            self.log("启动专用浏览器（独立配置，不影响你平时的浏览器）")
+            self.log(tr("启动专用浏览器（独立配置，不影响你平时的浏览器）"))
             self.browser = Browser("https://www.douyin.com/", log=self.log)
             ws = self.browser.start()
             self.cdp = CDP(ws)
             self.cdp.call("Page.enable", {})
             self.cdp.call("Runtime.enable", {})
         except Exception as e:
-            self.log("浏览器启动失败：%s" % e)
-            self.ui(lambda: self.set_status("浏览器启动失败", RED))
+            self.log(tr("浏览器启动失败：%s") % e)
+            self.ui(lambda: self.set_status(tr("浏览器启动失败"), RED))
             return False
 
         if not self._has_login():
             n = load_cookies(self.cdp)
             if n:
-                self.log("从本地备份恢复了 %d 条登录信息，正在刷新…" % n)
+                self.log(tr("从本地备份恢复了 %d 条登录信息，正在刷新…") % n)
                 try:
                     self.cdp.call("Page.reload", {})
                 except Exception:
                     pass
                 time.sleep(4.5)
         if not self._has_login():
-            self.ui(lambda: self.set_status("等待你在窗口里登录 Douyin…", ORANGE, True))
-            self.log("没有登录状态，请在弹出窗口里扫码登录（只需一次）")
+            self.ui(lambda: self.set_status(tr("等待你在窗口里登录 Douyin…"), ORANGE, True))
+            self.log(tr("没有登录状态，请在弹出窗口里扫码登录（只需一次）"))
             if not self._wait_login(300):
-                self.log("等待登录超时")
-                self.ui(lambda: self.set_status("等待登录超时", RED))
+                self.log(tr("等待登录超时"))
+                self.ui(lambda: self.set_status(tr("等待登录超时"), RED))
                 return False
-            self.log("已登录")
+            self.log(tr("已登录"))
         try:
             if save_cookies(self.cdp):
-                self.log("登录状态已保存，下次不用再扫码")
+                self.log(tr("登录状态已保存，下次不用再扫码"))
         except Exception:
             pass
         return True
@@ -1873,17 +2073,17 @@ class App:
             kw = (acc.get("kw") or acc.get("uniq") or acc.get("nick") or "").strip()
             if not kw:
                 return []
-            self.log("这个号还不知道 ID，先搜一下「%s」" % kw)
+            self.log(tr("这个号还不知道 ID，先搜一下「%s」") % kw)
             try:
                 from engine.search import search_users
                 with self._search_lock:
                     users = search_users(self.cdp, kw, log=self.log)
             except Exception as ex:
-                self.log("搜索出错：%s" % ex)
+                self.log(tr("搜索出错：%s") % ex)
                 users = []
             pick = self._best_match(users, {"value": kw, "label": acc.get("nick") or ""})
             if not pick:
-                self.log("✗ 搜不到「%s」，跳过（同名 %d 个，可以去输入框手动挑）"
+                self.log(tr("✗ 搜不到「%s」，跳过（同名 %d 个，可以去输入框手动挑）")
                          % (kw, len(users or [])))
                 return []
             acc["uid"] = pick.get("uid") or ""
@@ -1895,9 +2095,9 @@ class App:
             uid0 = acc["uid"]
             url = "https://www.douyin.com/user/" + uid0 if uid0 else ""
             if not url:
-                self.log("搜到了名字但拿不到主页 ID，跳过")
+                self.log(tr("搜到了名字但拿不到主页 ID，跳过"))
                 return []
-            self.log("认出来了：%s → %s…" % (acc.get("nick"), uid0[:18]))
+            self.log(tr("认出来了：%s → %s…") % (acc.get("nick"), uid0[:18]))
 
         try:
             mx = int(self.max_var.get() or 0)
@@ -1920,7 +2120,7 @@ class App:
             self.ui(self.refresh_stat)
 
             if attempt:
-                self.log("这个号没采到东西，刷新页面再来一次…")
+                self.log(tr("这个号没采到东西，刷新页面再来一次…"))
             try:
                 if attempt == 0:
                     self.cdp.call("Page.navigate", {"url": url}, timeout=25)
@@ -1930,7 +2130,7 @@ class App:
                 try:
                     self.cdp.call("Page.navigate", {"url": url}, timeout=25)
                 except Exception as e:
-                    self.log("打开页面失败：%s" % e)
+                    self.log(tr("打开页面失败：%s") % e)
                     return []
             self._wait_ready()
 
@@ -1948,9 +2148,9 @@ class App:
                     acc["uid"] = uid
                     acc["src"] = ""
                     self.secuid = uid
-                    self.log("识别到账号 ID：%s…" % uid[:20])
+                    self.log(tr("识别到账号 ID：%s…") % uid[:20])
                 else:
-                    self.log("读不到这个账号的 ID，可能是短链失效或页面没加载出来")
+                    self.log(tr("读不到这个账号的 ID，可能是短链失效或页面没加载出来"))
             col.target_uid = uid
             col.install()
             self.collector = col
@@ -1959,26 +2159,26 @@ class App:
             except Exception:
                 pass
 
-            self.ui(lambda: self.set_status("采集中…", CYAN, True))
-            self.log("开始滚动采集，请勿在这个窗口里手动操作")
+            self.ui(lambda: self.set_status(tr("采集中…"), CYAN, True))
+            self.log(tr("开始滚动采集，请勿在这个窗口里手动操作"))
             col.scroll_until_done(max_items=mx, idle_rounds=9)
 
             items = list(col.items.values())
             if col.dropped:
-                self.log("（顺手挡掉了 %d 条不属于这个号的内容）" % col.dropped)
+                self.log(tr("（顺手挡掉了 %d 条不属于这个号的内容）") % col.dropped)
             if items:
                 break
             if attempt == 0:
-                self.ui(lambda: self.set_status("没采到，重试中…", ORANGE, True))
+                self.ui(lambda: self.set_status(tr("没采到，重试中…"), ORANGE, True))
 
         if items:
             if not acc.get("nick"):
                 acc["nick"] = items[0].get("nick") or ""
             self.nick = acc.get("nick") or ""
-            self.log("这个号采到 %d 条" % len(items))
+            self.log(tr("这个号采到 %d 条") % len(items))
             self.ui(self.refresh_stat)
         else:
-            self.log("两次都没采到：可能这个号的作品对你不可见（私密 / 仅好友），或者链接不对")
+            self.log(tr("两次都没采到：可能这个号的作品对你不可见（私密 / 仅好友），或者链接不对"))
         self._save_accounts()
         self.ui(self.refresh_accounts)
         return items
@@ -1998,25 +2198,25 @@ class App:
         if self.busy:
             return
         if not self.accounts:
-            messagebox.showinfo("还没加账号", "先在 ① 里添加要备份的账号。\n\n"
-                                            "可以直接打 Douyin 号或昵称，程序会自己去搜。")
+            messagebox.showinfo(tr("还没加账号"), tr("先在 ① 里添加要备份的账号。\n\n"
+                                            "可以直接打 Douyin 号或昵称，程序会自己去搜。"))
             return
         if not find_browser():
-            messagebox.showerror("缺少浏览器", "没有找到 Microsoft Edge 或 Chrome。\n"
-                                              "本程序借浏览器完成采集，请先安装 Edge（Windows 一般自带）。")
+            messagebox.showerror(tr("缺少浏览器"), tr("没有找到 Microsoft Edge 或 Chrome。\n"
+                                              "本程序借浏览器完成采集，请先安装 Edge（Windows 一般自带）。"))
             return
         d = (self.dir_var.get() or "").strip() or self.download_dir
         if not os.path.isdir(d):
             try:
                 os.makedirs(d, exist_ok=True)
             except Exception as e:
-                messagebox.showerror("目录不可用", str(e))
+                messagebox.showerror(tr("目录不可用"), str(e))
                 return
         if self.from_var.get().strip() and not parse_date(self.from_var.get(), False):
-            messagebox.showwarning("日期格式", "起始日期请按 YYYY-MM-DD 填写")
+            messagebox.showwarning(tr("日期格式"), tr("起始日期请按 YYYY-MM-DD 填写"))
             return
         if self.to_var.get().strip() and not parse_date(self.to_var.get(), True):
-            messagebox.showwarning("日期格式", "结束日期请按 YYYY-MM-DD 填写")
+            messagebox.showwarning(tr("日期格式"), tr("结束日期请按 YYYY-MM-DD 填写"))
             return
 
         self.busy = True
@@ -2024,9 +2224,9 @@ class App:
         self.btn_go.configure(state="disabled")
         self.btn_stop.configure(state="normal")
         self.btn_add.configure(state="disabled")
-        self.set_status("开始处理 %d 个账号…" % len(self.accounts), CYAN, True)
+        self.set_status(tr("开始处理 %d 个账号…") % len(self.accounts), CYAN, True)
         self.log("")
-        self.log("======== 开始批量处理 %d 个账号 ========" % len(self.accounts))
+        self.log(tr("======== 开始批量处理 %d 个账号 ========") % len(self.accounts))
         threading.Thread(target=self._batch_thread, daemon=True).start()
 
     def _batch_thread(self):
@@ -2038,15 +2238,15 @@ class App:
             total = len(self.accounts)
             for i, acc in enumerate(list(self.accounts)):
                 if self.stop_flag:
-                    self.log("已停止，剩下的号不再处理")
+                    self.log(tr("已停止，剩下的号不再处理"))
                     break
-                who = acc.get("nick") or acc.get("uid") or "（待识别）"
+                who = acc.get("nick") or acc.get("uid") or tr("（待识别）")
                 self.log("")
                 self.log("——— [%d/%d] %s ———" % (i + 1, total, who))
-                self.ui(lambda i=i: self.set_status("第 %d/%d 个账号" % (i + 1, total), CYAN, True))
+                self.ui(lambda i=i: self.set_status(tr("第 %d/%d 个账号") % (i + 1, total), CYAN, True))
                 items = self._collect_one(acc)
                 if not items:
-                    self.log("⚠ 这个号没抓到作品，跳过")
+                    self.log(tr("⚠ 这个号没抓到作品，跳过"))
                     continue
                 if self.stop_flag:
                     break
@@ -2057,13 +2257,13 @@ class App:
                                       url=("https://www.douyin.com/user/" + acc["uid"])
                                       if acc.get("uid") else "")
                 except Exception as ve:
-                    self.log("（账号库写入失败：%s）" % ve)
+                    self.log(tr("（账号库写入失败：%s）") % ve)
                 jobs, stat = self._make_jobs(items, acc)
                 if not jobs:
-                    self.log("没有需要下载的（日期外 %d、已下过 %d、类型不符 %d）"
+                    self.log(tr("没有需要下载的（日期外 %d、已下过 %d、类型不符 %d）")
                              % (stat["dated_out"], stat["skipped_done"], stat["type_out"]))
                     continue
-                self.log("开始下载 %d 个文件" % len(jobs))
+                self.log(tr("开始下载 %d 个文件") % len(jobs))
                 self._ok_kinds = []
                 ok, fail = self._download_batch(jobs)
                 ok_sum += ok
@@ -2077,10 +2277,10 @@ class App:
                             videos=self._ok_kinds.count("v"),
                             images=self._ok_kinds.count("i"))
                     except Exception as ve:
-                        self.log("（账号库记账失败：%s）" % ve)
-                self.log("[%d/%d] 完成：成功 %d，失败 %d" % (i + 1, total, ok, fail))
+                        self.log(tr("（账号库记账失败：%s）") % ve)
+                self.log(tr("[%d/%d] 完成：成功 %d，失败 %d") % (i + 1, total, ok, fail))
         except Exception as e:
-            self.log("批量处理出错：%s" % e)
+            self.log(tr("批量处理出错：%s") % e)
         finally:
             self.busy = False
             self.ui(lambda: self.btn_go.configure(state="normal"))
@@ -2089,8 +2289,8 @@ class App:
             self.ui(self._upd_retry_btn)
             if ok_sum or fail_sum:
                 self.log("")
-                self.log("======== 全部结束：成功 %d，失败 %d ========" % (ok_sum, fail_sum))
-                self.ui(lambda: self.set_status("全部完成", GREEN))
+                self.log(tr("======== 全部结束：成功 %d，失败 %d ========") % (ok_sum, fail_sum))
+                self.ui(lambda: self.set_status(tr("全部完成"), GREEN))
 
     def _download_batch(self, jobs):
         conf = {"slow": (1, 1.6), "standard": (2, 0.8),
@@ -2130,10 +2330,10 @@ class App:
 
     def _on_status(self, **kw):
         if kw.get("running"):
-            self.ui(lambda: self.set_status("采集中 · %d 条" % kw.get("total", 0), CYAN, True))
+            self.ui(lambda: self.set_status(tr("采集中 · %d 条") % kw.get("total", 0), CYAN, True))
             st = kw.get("stall") or 0
             if st == 6 and kw.get("total", 0) == 0:
-                self.log("已经滚了几屏还是没数据：多半是没登录、或者这个账号的作品对你不可见")
+                self.log(tr("已经滚了几屏还是没数据：多半是没登录、或者这个账号的作品对你不可见"))
 
     @staticmethod
     def _needs_nav(href, url):
@@ -2164,7 +2364,7 @@ class App:
             if self._has_login():
                 return True
             left = int(seconds - (time.time() - t0))
-            self.ui(lambda: self.set_status("等待登录… 剩余 %ds" % left, ORANGE, True))
+            self.ui(lambda: self.set_status(tr("等待登录… 剩余 %ds") % left, ORANGE, True))
             time.sleep(2)
         return False
 
@@ -2180,8 +2380,8 @@ class App:
                 self.downloader.cancel()
             except Exception:
                 pass
-        self.log("已请求停止：当前文件下完就停，剩下的号不再处理")
-        self.set_status("正在停止…", ORANGE)
+        self.log(tr("已请求停止：当前文件下完就停，剩下的号不再处理"))
+        self.set_status(tr("正在停止…"), ORANGE)
 
     def auto_fill_dates(self):
         if not self.items:
@@ -2197,7 +2397,7 @@ class App:
 
     # ================= 下载 =================
     def pick_dir(self):
-        d = filedialog.askdirectory(initialdir=self.download_dir, title="选择保存位置的上一级目录")
+        d = filedialog.askdirectory(initialdir=self.download_dir, title=tr("选择保存位置的上一级目录"))
         if d:
             self.download_dir = d
             self.dir_var.set(d)
@@ -2209,12 +2409,12 @@ class App:
         try:
             os.startfile(d)
         except Exception as e:
-            messagebox.showerror("打不开", str(e))
+            messagebox.showerror(tr("打不开"), str(e))
 
     def _upd_retry_btn(self):
         n = len(self.pending_failed or [])
         try:
-            self.btn_retry.configure(text=("重试失败项(%d)" % n) if n else "重试失败项",
+            self.btn_retry.configure(text=(tr("重试失败项(%d)") % n) if n else tr("重试失败项"),
                                      state=("normal" if n else "disabled"))
         except Exception:
             pass
@@ -2226,12 +2426,12 @@ class App:
         if not jobs:
             jobs = self.failq.jobs()          # 内存空了就从磁盘再捞一次
         if not jobs:
-            messagebox.showinfo("没有失败项", "上一次下载没有失败的文件。")
+            messagebox.showinfo(tr("没有失败项"), tr("上一次下载没有失败的文件。"))
             return
         stale = self.failq.stale_count()
         if stale:
-            self.log("⚠ 有 %d 个失败项搁了一天以上，Douyin 的播放地址多半已经过期（会报 403）。"
-                     "这种直接重新采集那个号更快，别死磕。" % stale)
+            self.log(tr("⚠ 有 %d 个失败项搁了一天以上，Douyin 的播放地址多半已经过期（会报 403）。"
+                     "这种直接重新采集那个号更快，别死磕。") % stale)
         self.busy = True
         self.stop_flag = False
         self.btn_go.configure(state="disabled")
@@ -2243,11 +2443,11 @@ class App:
         try:
             if not self._ensure_browser():
                 return
-            self.log("重试 %d 个失败项…" % len(jobs))
+            self.log(tr("重试 %d 个失败项…") % len(jobs))
             ok, fail = self._download_batch(jobs)
-            self.log("重试结束：成功 %d，失败 %d" % (ok, fail))
+            self.log(tr("重试结束：成功 %d，失败 %d") % (ok, fail))
         except Exception as e:
-            self.log("重试出错：%s" % e)
+            self.log(tr("重试出错：%s") % e)
         finally:
             self.busy = False
             self.ui(lambda: self.btn_go.configure(state="normal"))
@@ -2304,13 +2504,13 @@ class App:
             elif host == "lalan-journal.github.io":
                 ok = True
         if not ok:
-            self.log("已拦下不在名单里的地址：%s" % url)
+            self.log(tr("已拦下不在名单里的地址：%s") % url)
             return
         try:
             import webbrowser
             webbrowser.open(url)
         except Exception as e:
-            self.log("打不开浏览器：%s" % e)
+            self.log(tr("打不开浏览器：%s") % e)
 
     def open_about(self):
         try:
@@ -2352,7 +2552,7 @@ class App:
             self.log(t)
 
         def work():
-            txt = "暂时查不到版本信息，稍后再试。"
+            txt = tr("暂时查不到版本信息，稍后再试。")
             _found = ""
             try:
                 req = urllib.request.Request(
@@ -2364,8 +2564,8 @@ class App:
                 tag = str(j.get("tag_name") or "").strip().lstrip("vV")
                 if tag:
                     _found = tag
-                    txt = ("已是最新。" if tag == VERSION
-                           else "有新版本 %s，点「升级」去官方页面看看。" % tag)
+                    txt = (tr("已是最新。") if tag == VERSION
+                           else tr("有新版本 %s，点「升级」去官方页面看看。") % tag)
             except Exception:
                 pass
             self._upd_busy = False
@@ -2384,8 +2584,8 @@ class App:
 
     def show_help(self):
         messagebox.showinfo(
-            "%s 使用说明" % APP_TITLE,
-            "① 添加要备份的账号（可以加很多个）\n"
+            tr("%s 使用说明") % APP_TITLE,
+            tr("① 添加要备份的账号（可以加很多个）\n"
             "   · 直接打 Douyin 号（如 91718726759）或昵称 → 点「添加」，程序自己去搜；\n"
             "     搜到多个同名账号会弹窗让你选，绝不替你猜。\n"
             "   · 也可以粘主页链接或分享文案。\n"
@@ -2405,7 +2605,7 @@ class App:
             "· 平时不联网，不经过任何服务器，不上传任何数据；\n"
             "  只有点「检查更新」时才发一次 GET，不带标识、不传内容。\n"
             "· 采集时别在那个浏览器窗口里手动滚动，会打断它。\n"
-            "· 一次下太多（几百个）可能被 Douyin 限速，歇几分钟点「重试失败项」。")
+            "· 一次下太多（几百个）可能被 Douyin 限速，歇几分钟点「重试失败项」。"))
 
     def on_close(self):
         if getattr(self, "_closing", False):
@@ -2463,6 +2663,7 @@ def main():
         pass
 
     root = tk.Tk()
+    load_prefs()          # 深/浅色、中/英，建界面之前先定下来
     App(root)
     root.mainloop()
 
@@ -2508,6 +2709,24 @@ def _selfcheck():
         out.append("engine ok，浏览器 %s" % (find_browser() or "未找到"))
     except Exception as e:
         out.append("engine 失败 %s: %s" % (type(e).__name__, e))
+
+    # ⑤ 双语 + 两套配色（换主题/换语言最容易在打包时掉链子）
+    try:
+        import i18n as _i
+        need = ("BG", "PANEL", "PANEL2", "LINE", "FG", "MUTED", "CYAN", "RED", "GREEN",
+                "ORANGE", "BTN", "ON_ACCENT", "SB", "SB_ARROW", "SB_ACT", "DIM",
+                "LOGFG", "HOVER", "DISABLED")
+        lack = [k for k in need
+                if k not in PALETTES["dark"] or k not in PALETTES["light"]]
+        zh_word = _i.tr("确定")
+        _i.set_lang("en")
+        en_word = _i.tr("确定")
+        _i.set_lang("zh")
+        out.append("主题两套 %s；%s→%s；英文词条 %d；界面 %s/%s" % (
+            "齐" if not lack else "缺 " + ",".join(lack),
+            zh_word, en_word, len(_i.EN), THEME, get_lang()))
+    except Exception as e:
+        out.append("i18n 失败 %s: %s" % (type(e).__name__, e))
 
     # ④ tkinter 能不能建根
     try:
