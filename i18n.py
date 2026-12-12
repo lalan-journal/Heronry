@@ -1,0 +1,528 @@
+# -*- coding: utf-8 -*-
+"""界面文案的中英对照表。
+
+做法很简单：源码里写中文原文，外面套一层 tr()。
+tr() 在英文模式下查这张表，查到就返回英文，查不到原样返回（不会崩、不会空）。
+带 %s / %d 的条目，参数顺序跟中文原文一致，所以调用处的 % 不用改。
+"""
+
+LANG = "zh"
+
+EN = {
+    # ---------- 通用 ----------
+    "确定": "OK",
+    "取消": "Cancel",
+    "关闭": "Close",
+    "提示": "Note",
+    "未命名": "unnamed",
+    "（未知）": "(unknown)",
+    "（未命名）": "(unnamed)",
+    "（没记录）": "(not recorded)",
+    "（待识别）": "(to resolve)",
+    "（未下载）": "(never)",
+    "未体检": "Not checked",
+    "　（筛出 %d）": "　(%d matched)",
+    " 等 %d 个": " and %d more",
+    "共 %d 个": "%d accounts",
+    "已登录": "Logged in",
+    "已添加": "Added",
+    "已添加 %d 个": "Added %d",
+    "已取消": "Cancelled",
+    "全部完成": "All done",
+    "识别完成": "Resolved",
+    "正在停止…": "Stopping…",
+    "正在查…": "Checking…",
+    "还没体检过": "never checked",
+
+    # ---------- 选账号 / 核对导入 ----------
+    "选择要备份的账号": "Choose accounts to archive",
+    "搜索「%s」找到 %d 个账号": "Search \"%s\": %d accounts found",
+    "按住 Ctrl 可以多选；双击直接确定": "Hold Ctrl to pick several; double-click to confirm",
+    "无 Douyin 号": "no Douyin ID",
+    "核对要导入的账号": "Review accounts to import",
+    "从「%s」认出 %d 个账号": "From \"%s\": %d accounts recognised",
+    "点一下某行可以取消 / 恢复勾选。认错人的一定要点掉，否则会下错一整批作品。":
+        "Click a row to uncheck or recheck it. Definitely uncheck anyone the app got wrong, "
+        "or you will download the wrong batch.",
+    "确定导入": "Import",
+    "全不选": "None",
+    "全选": "All",
+    "%s　Douyin 号 %s": "%s　Douyin ID %s",
+    "%s　主页链接（采集时解析）": "%s　profile link (resolved while collecting)",
+    "（没搜到这个人，勾上也只会在采集时再试）":
+        "(not found — even if checked, it only retries during collection)",
+    "共 %d 个，勾了 %d 个": "%d total, %d checked",
+
+    # ---------- 账号库 ----------
+    "状态": "Status",
+    "作者昵称": "Creator",
+    "Douyin 号": "Douyin ID",
+    "最近作品": "Latest work",
+    "下载数": "Files",
+    "最近下载": "Last download",
+    "保存目录": "Folder",
+    "账号库 · %s": "Account vault · %s",
+    "账号库": "Vault",
+    "搜": "Find",
+    "清空": "Clear",
+    "可搜昵称、Douyin 号、保存目录、来源；双击一行 = 加进采集列表":
+        "Search nickname, Douyin ID, folder or source; double-click a row to add it to the list",
+    "只看": "Show",
+    "全部": "All",
+    "重点": "Key",
+    "★ 重点": "★ Key",
+    "正常": "Normal",
+    "冷": "Cold",
+    "冷门": "Cold",
+    "停更": "Dormant",
+    "空": "Empty",
+    "无作品": "No posts",
+    "失效": "Dead",
+    "加进采集列表": "Add to list",
+    "打开目录": "Open folder",
+    "复制主页链接": "Copy profile link",
+    "下载明细": "Download history",
+    "导出 CSV": "Export CSV",
+    "删除档案": "Delete record",
+    "清理失效": "Purge dead",
+    "清理无作品": "Purge empty",
+    "共 %d 个 · 累计 %d 个文件　|　%s%s": "%d accounts · %d files total　|　%s%s",
+    "先在表格里点一行（Ctrl 可以多选）。": "Pick a row in the table first (Ctrl for several).",
+    "从账号库加入 %d 个账号（列表原有 %d 个）": "Added %d accounts from the vault (list had %d)",
+    "已从账号库加入 %d 个": "Added %d from the vault",
+    "先选一个账号。": "Pick an account first.",
+    "目录不在了": "Folder is gone",
+    "记录里的目录已不存在：\n%s": "The saved folder no longer exists:\n%s",
+    "还没下载过": "Nothing downloaded yet",
+    "这个账号在本机还没有下载记录。": "This account has no download record on this machine yet.",
+    "已复制：%s": "Copied: %s",
+    "没有下载记录": "No download history",
+    "「%s」还没有下载过东西。": "\"%s\" has nothing downloaded yet.",
+    "这个号": "this account",
+    "下载明细 · %s": "Download history · %s",
+    "累计 %s 个文件（视频 %s / 图文 %s）": "%s files in total (%s videos / %s photo posts)",
+    "%s   %4s 个   %s\n": "%s   %4s files   %s\n",
+    "从账号库里删掉「%s」的档案？\n\n只删这条记录，硬盘里的视频文件一个都不动。":
+        "Delete the record for \"%s\" from the vault?\n\n"
+        "Only the record goes away; not a single file on disk is touched.",
+    "没有可清理的": "Nothing to purge",
+    "当前没有「%s」状态的空档案。\n\n%s": "There are no empty records in the \"%s\" state right now.\n\n%s",
+    "清理 %d 个档案": "Purge %d records",
+    "将删掉这些档案（只是记录，硬盘里的文件一个不动）：\n\n%s\n\n%s":
+        "These records will be removed (records only — nothing on disk is touched):\n\n%s\n\n%s",
+    "账号库清理：删掉 %d 个「%s」档案": "Vault purge: removed %d \"%s\" records",
+    "判定依据：主页打不开 / 账号已注销 / 主页没内容。":
+        "Why: profile won't open / account deleted / profile has no content.",
+    "这些号在旧软件里一条作品都没采到（可能私密、可能只是当时没采到）。下过东西的不会被删。":
+        "These accounts yielded nothing in the old app (maybe private, maybe just not collected "
+        "back then). Accounts with downloads are never removed.",
+    "导出账号库": "Export vault",
+    "账号库-%s.csv": "account-vault-%s.csv",
+    "CSV 表格": "CSV file",
+    "导出好了": "Export finished",
+    "已导出 %d 个账号到：\n%s": "Exported %d accounts to:\n%s",
+
+    # ---------- 作品库 ----------
+    "发布日期": "Posted",
+    "文案": "Caption",
+    "赞": "Likes",
+    "评论": "Comments",
+    "类型": "Kind",
+    "账号": "Account",
+    "作品库 · %s": "Library · %s",
+    "作品库": "Library",
+    "搜文案里的任意几个字，或者账号昵称；双击一行直接打开文件":
+        "Search any words from a caption or the account name; double-click a row to open the file",
+    "打开文件": "Open file",
+    "打开所在目录": "Show in folder",
+    "复制文案": "Copy caption",
+    "刷新": "Refresh",
+    "（无文案）": "(no caption)",
+    "图文": "Photo",
+    "视频": "Video",
+    "　（筛出 %d 条%s）": "　(%d shown%s)",
+    "，只显示最近 %d 条": ", latest %d only",
+    "共 %d 个作品 · %d 个文件%s": "%d works · %d files%s",
+    "打不开": "Can't open",
+    "文件不在了": "File is gone",
+    "这个文件可能被移动或删掉了。\n\n原路径：\n%s":
+        "This file may have been moved or deleted.\n\nOriginal path:\n%s",
+    "目录不在": "Folder is gone",
+    "文件夹已经不存在了：\n%s": "That folder no longer exists:\n%s",
+    "没有文案": "No caption",
+    "这条作品没有文案。": "This work has no caption.",
+    "已复制文案：%s": "Caption copied: %s",
+    "还没有记录": "No records yet",
+    "还没下载过任何作品。": "Nothing has been downloaded yet.",
+    "导出作品清单": "Export work list",
+    "作品库清单.csv": "work-library.csv",
+    "已导出 %d 条作品记录 → %s": "Exported %d work records → %s",
+    "共 %d 条，存到：\n%s": "%d records saved to:\n%s",
+    "导出失败": "Export failed",
+
+    # ---------- 关于 ----------
+    "关于 %s": "About %s",
+    "把账号里的公开作品，按日期存到本地。": "Public posts from an account, saved locally by date.",
+    "打开 GitHub 仓库": "Open GitHub repo",
+    "检查更新": "Check for updates",
+    "升级": "Upgrade",
+    "升级到 %s": "Upgrade to %s",
+    "更多小工具": "More tools",
+    "把 Douyin 账号主页上公开可见的作品（视频、图文）存到你自己电脑里，按日期归档，下过的自动跳过，多账号排队。":
+        "Public posts (videos and photo posts) from a Douyin profile, saved to your own computer, "
+        "filed by date, already-downloaded ones skipped, several accounts queued.",
+    "平时不联网。只有你点「检查更新」时，程序才发一次 GET 到 api.github.com，不带标识、不传任何内容。":
+        "Normally offline. Only when you press \"Check for updates\" does the app send a single GET "
+        "to api.github.com, with no identifier and none of your content.",
+    "采集时用的是系统自带的 Edge，登录状态只存在本机这个目录里。":
+        "Collection uses the Edge that is already on your system; the login state stays in this "
+        "folder on this machine only.",
+    "许可": "License",
+    "本软件以 MIT 许可发布。欢迎任何人 fork、修改、再分发——包括做成你自己的版本，都不用事先告知作者。官方构建只在本仓库的 Releases 发布；其它账号下的同名项目由各自的作者维护，版本号与构建也由他们决定。":
+        "Released under the MIT License. Forking, modifying and redistributing are all welcome — "
+        "including shipping your own edition — with no need to ask first. Official builds are "
+        "published only in this repository's Releases; same-named projects under other accounts "
+        "are maintained by their own authors, with their own version numbers and builds.",
+    "Copyright (c) 2026 永远的兰兰 (Lanlan Eternal)":
+        "Copyright (c) 2026 永远的兰兰 (Lanlan Eternal)",
+    "许可要求就两条，两样都在这份包里：上面那行版权署名，和 MIT 许可全文（LICENSE 文件）。":
+        "The license asks for two things, and both are in this package: the copyright line above, "
+        "and the full MIT text (the LICENSE file).",
+    "© 永远的兰兰 · Lanlan Eternal": "© 永远的兰兰 · Lanlan Eternal",
+
+    # ---------- 免责 ----------
+    "免责声明": "Disclaimer",
+    "做什么": "What it does",
+    "把你在浏览器里本来就能看到的公开作品，在你自己的电脑上存一份。":
+        "Keeps a copy, on your own computer, of the public posts you could already see in the browser.",
+    "只备份你有权保存的内容": "Only archive what you have the right to keep",
+    "转载、二次发布、商用，请自己先取得授权。":
+        "Reposting, re-publishing or commercial use: get permission first.",
+    "不碰平台": "Leaves the platform alone",
+    "不破解、不绕过登录、不改动平台上的任何数据；用的是你自己扫码的登录状态。":
+        "No cracking, no bypassing logins, no changes to anything on the platform; it uses the "
+        "login state you scanned yourself.",
+    "下载节奏自己节制": "Pace yourself",
+    "别让平台和作者的服务器多扛额外的压力。":
+        "Don't put extra load on the platform's or the creators' servers.",
+    "按原样提供": "Provided as is",
+    "软件以 MIT 许可发布，不附带任何形式的担保；使用中产生的后果由使用者承担。":
+        "Released under the MIT License, with no warranty of any kind; whatever follows from using "
+        "it is on the user.",
+    "官方构建只在本仓库的 Releases 发布。":
+        "Official builds are published only in this repository's Releases.",
+
+    # ---------- 菜单 / 顶栏 ----------
+    "打开下载目录": "Open download folder",
+    "退出": "Quit",
+    "文件": "File",
+    "使用说明": "Guide",
+    "关于": "About",
+    "帮助": "Help",
+    "显示": "View",
+    "深色模式": "Dark mode",
+    "界面已切换：%s / %s": "Switched to %s / %s",
+    "浅色模式": "Light mode",
+    "语言": "Language",
+    "打不开下载目录：%s": "Can't open the download folder: %s",
+    "内容备份": "Content archiver",
+    "本地运行 · 仅「检查更新」时联网一次":
+        "Offline · one GET on update check",
+    "免责": "Legal",
+
+    # ---------- 主界面 ----------
+    "① 添加要备份的账号（可以加多个）": "① Add the accounts to archive (as many as you like)",
+    "● 未连接": "● Not connected",
+    "添加": "Add",
+    "粘主页链接 / 分享文案，或直接打 Douyin 号、昵称（如 91718726759）":
+        "Paste a profile link / share text, or type a Douyin ID or nickname (e.g. 91718726759)",
+    "从文本导入": "Import from file",
+    "删除选中": "Remove selected",
+    "清空列表": "Clear list",
+    "共 0 个": "0 accounts",
+    "导出清单": "Export list",
+    "每个号最多抓": "Max per account",
+    "条（0 = 全部）": "items (0 = all)",
+    "　抓取": "　Collect",
+    "该作者的作品": "Their posts",
+    "他的点赞": "Their likes",
+    "视频 — / 图文 —": "Video — / Photo —",
+    "② 下载设置": "② Download settings",
+    "本地已记录 0 条": "0 recorded locally",
+    "日期": "Dates",
+    "格式 YYYY-MM-DD，留空表示不限": "Format YYYY-MM-DD; leave blank for no limit",
+    "视频 + 图文": "Video + photo",
+    "只要视频": "Video only",
+    "只要图文": "Photo only",
+    "跳过已下载过的": "Skip already downloaded",
+    "按月分文件夹": "Split by month",
+    "保存到": "Save to",
+    "更改": "Change",
+    "下载节奏": "Pace",
+    "保守（一个一个来）": "Cautious (one at a time)",
+    "标准（推荐）": "Standard (recommended)",
+    "快速": "Fast",
+    "慢一点不容易被限速": "Slower is less likely to get rate-limited",
+    "全部采集并下载": "Collect and download all",
+    "停止": "Stop",
+    "重试失败项(%d)": "Retry failed (%d)",
+    "重试失败项": "Retry failed",
+    "运行日志": "Log",
+    "本次采集 %d 条　视频 %d ／ 图文 %d%s": "This run: %d items　%d video / %d photo%s",
+    "该号本地已记录 %d 条": "%d already recorded for this account",
+
+    # ---------- 导入 ----------
+    "稍等一下": "One moment",
+    "正在批量采集 / 下载中，等这一轮跑完再导入。":
+        "A batch is running; import again once this round finishes.",
+    "选择账号清单（记事本 / Markdown / CSV 都行）":
+        "Choose an account list (Notepad / Markdown / CSV all fine)",
+    "文本文件": "Text file",
+    "所有文件": "All files",
+    "读不了这个文件": "Can't read this file",
+    "没找到账号": "No accounts found",
+    "这个文件里没解析出账号。\n\n每行写一个就行，下面几种都认：\n  91718726759\n  小姐姐A：44556603912\n  郭老师\n  https://www.douyin.com/user/MS4w...\n  - **[小美](链接)**  88776655443":
+        "No account could be parsed from this file.\n\nOne per line is enough; all of these work:\n"
+        "  91718726759\n  Alice: 44556603912\n  teacher\n"
+        "  https://www.douyin.com/user/MS4w...\n  - **[Amy](link)**  88776655443",
+    "都是重复的": "All duplicates",
+    "文件里 %d 个账号，列表里全都有了。": "All %d accounts from the file are already in the list.",
+    "来自链接": "from link",
+    "待识别": "to resolve",
+    "已导入": "Imported",
+    "全部 %d 个都加进列表了。\n\n其中 %d 个只写了 Douyin 号 / 昵称，现在显示「待识别」，程序正在后台起浏览器把名字认出来，认一个填一个，列表会自己刷新。\n\n认错的可以点一下那行，再按「删除选中」。":
+        "All %d accounts are in the list.\n\nFor the %d that only had a Douyin ID / nickname, the app "
+        "is starting the browser in the background to resolve their names, filling them in one by "
+        "one — the list refreshes itself.\n\nIf one is wrong, click that row and press "
+        "\"Remove selected\".",
+    "要不要先认一下名字": "Resolve names first?",
+    "从文件里认出 %d 个账号，%s\n\n· 带主页链接的 %d 个：信息是确定的，不用搜\n· 只有 Douyin 号或昵称的 %d 个：搜一下就知道是谁，大概 %d 秒\n\n现在搜吗？\n点「否」就直接导入，名字等采集时再自动识别。":
+        "Found %d accounts in the file.%s\n\n· %d with a profile link: already certain, no search "
+        "needed\n· %d with only a Douyin ID or nickname: one search tells us who it is, about %d "
+        "seconds\n\nSearch now?\nChoose \"No\" to import as is and let names resolve during collection.",
+    "其中 %d 个和列表里重复，已跳过。": "%d of them were duplicates and were skipped.",
+    "正在搜索 %d 个账号…": "Searching %d accounts…",
+    "==== 从文件导入：%s（%d 个待识别）====": "==== Import from file: %s (%d to resolve) ====",
+    "未识别": "unresolved",
+    "浏览器没起来，先全按原样导入": "Browser didn't start; importing everything as is for now",
+    "已停止，剩下的不再搜": "Stopped; the rest won't be searched",
+    "搜索中 %d/%d · %s": "Searching %d/%d · %s",
+    "[%d/%d] 搜「%s」…": "[%d/%d] searching \"%s\"…",
+    "   搜索出错：%s": "   search error: %s",
+    "搜到的": "found",
+    "搜到 %d 个同名": "%d same-name hits",
+    "搜不到": "not found",
+    "   ✗ 没确定是哪一个（搜到 %d 个）": "   ✗ couldn't tell which one (%d hits)",
+    "导入过程出错：%s": "Import failed: %s",
+    "浏览器没起来，名字暂时不认了；采集时会再试":
+        "Browser didn't start; names left as is for now, retried during collection",
+    "开始认名字：%d 个待识别": "Resolving names: %d pending",
+    "已经开始采集了，剩下的名字交给采集流程处理":
+        "Collection already started; remaining names are handled by the collection flow",
+    "认名字 %d/%d · %s": "Resolving %d/%d · %s",
+    "  搜「%s」出错：%s": "  search \"%s\" failed: %s",
+    "  ✗「%s」没确定是哪个（搜到 %d 个同名）": "  ✗ \"%s\" is ambiguous (%d same-name hits)",
+    "名字识别结束：%d 个认出 %d 个": "Name resolution done: %d of %d resolved",
+    "没有可导入的": "Nothing to import",
+    "这个文件里的账号都已经在列表里了。": "Every account in this file is already in the list.",
+    "导入完成，共 %d 个": "Import finished, %d accounts",
+    "导入完成：这次加了 %d 个，列表共 %d 个": "Import finished: %d added, %d in the list",
+    "已取消导入": "Import cancelled",
+
+    # ---------- 导出 ----------
+    "列表是空的": "The list is empty",
+    "先加几个账号再导出。": "Add a few accounts before exporting.",
+    "导出账号清单": "Export account list",
+    "Douyin-账号清单.txt": "Douyin-account-list.txt",
+    "# Douyin 账号清单": "# Douyin account list",
+    "Douyin 账号清单": "Douyin account list",
+    "账号%d": "account %d",
+    "已导出清单 → %s": "List exported → %s",
+    "存到：\n%s": "Saved to:\n%s",
+
+    # ---------- 添加 / 搜索 ----------
+    "先粘一个主页链接，或者直接打 Douyin 号 / 昵称。":
+        "Paste a profile link first, or type a Douyin ID / nickname.",
+    "缺少浏览器": "Browser missing",
+    "没有找到 Microsoft Edge 或 Chrome。\n本程序借浏览器完成采集，请先安装 Edge（Windows 一般自带）。":
+        "Microsoft Edge or Chrome was not found.\nThis app borrows a browser for collection; please "
+        "install Edge (usually built into Windows).",
+    "正在搜索「%s」…": "Searching \"%s\"…",
+    "剪贴板里有个 Douyin 链接，点这里直接加入  %s":
+        "A Douyin link is on the clipboard — click to add it  %s",
+    "没搜到「%s」——可能名字打错了，或者这个号设置了不让人搜到。":
+        "Nothing found for \"%s\" — maybe a typo, or the account is not searchable.",
+    "没搜到": "Not found",
+    "搜到 %d 个候选": "%d candidates found",
+    "搜索出错：%s": "Search failed: %s",
+    "搜索出错": "Search failed",
+    "「%s」已经在列表里了": "\"%s\" is already in the list",
+    "这个链接已经在列表里了": "This link is already in the list",
+    "已添加：%s": "Added: %s",
+    "　Douyin 号 ": "　Douyin ID ",
+    "　[待识别]": "　[pending]",
+    "先在列表里点一下要删的账号（按住 Ctrl 可以多选）。":
+        "Click the account you want to remove first (hold Ctrl for several).",
+    "已移除：%s": "Removed: %s",
+    "把列表里的 %d 个账号都清掉？\n\n只清列表，已经下到硬盘的文件不受影响。":
+        "Clear all %d accounts from the list?\n\nOnly the list is cleared; files already on disk are "
+        "untouched.",
+
+    # ---------- 账号库初始化 ----------
+    "账号库已建档 %d 个（从旧软件导出的名单导入）":
+        "Vault seeded with %d accounts (imported from the old app's list)",
+    "账号库初始化失败：%s": "Vault init failed: %s",
+
+    # ---------- 采集 / 浏览器 ----------
+    "正在启动浏览器…": "Starting the browser…",
+    "启动专用浏览器（独立配置，不影响你平时的浏览器）":
+        "Starting a dedicated browser (separate profile; your everyday browser is untouched)",
+    "浏览器启动失败：%s": "Browser failed to start: %s",
+    "浏览器启动失败": "Browser failed to start",
+    "从本地备份恢复了 %d 条登录信息，正在刷新…":
+        "Restored %d cookies from the local backup, refreshing…",
+    "等待你在窗口里登录 Douyin…": "Waiting for you to log in to Douyin in that window…",
+    "没有登录状态，请在弹出窗口里扫码登录（只需一次）":
+        "No login state; scan the QR code in the popup window (once only)",
+    "等待登录超时": "Timed out waiting for login",
+    "登录状态已保存，下次不用再扫码": "Login state saved; no need to scan again next time",
+    "这个号还不知道 ID，先搜一下「%s」": "This account has no ID yet; searching \"%s\" first",
+    "✗ 搜不到「%s」，跳过（同名 %d 个，可以去输入框手动挑）":
+        "✗ Nothing found for \"%s\", skipping (%d same-name hits; you can pick manually in the input box)",
+    "搜到了名字但拿不到主页 ID，跳过": "Name resolved but no profile ID; skipping",
+    "认出来了：%s → %s…": "Resolved: %s → %s…",
+    "这个号没采到东西，刷新页面再来一次…":
+        "Nothing collected from this account; reloading and trying once more…",
+    "打开页面失败：%s": "Failed to open the page: %s",
+    "识别到账号 ID：%s…": "Account ID detected: %s…",
+    "读不到这个账号的 ID，可能是短链失效或页面没加载出来":
+        "Couldn't read this account's ID; the short link may be dead or the page didn't load",
+    "采集中…": "Collecting…",
+    "开始滚动采集，请勿在这个窗口里手动操作":
+        "Scrolling to collect — please don't touch that window while it runs",
+    "（顺手挡掉了 %d 条不属于这个号的内容）":
+        "(also filtered out %d items that belong to someone else)",
+    "没采到，重试中…": "Nothing collected; retrying…",
+    "这个号采到 %d 条": "%d items collected from this account",
+    "两次都没采到：可能这个号的作品对你不可见（私密 / 仅好友），或者链接不对":
+        "Both attempts found nothing: this account's posts may not be visible to you "
+        "(private / friends-only), or the link is wrong",
+    "采集中 · %d 条": "Collecting · %d items",
+    "已经滚了几屏还是没数据：多半是没登录、或者这个账号的作品对你不可见":
+        "Several screens scrolled with no data: most likely not logged in, or this account's posts "
+        "aren't visible to you",
+    "等待登录… 剩余 %ds": "Waiting for login… %ds left",
+    "已请求停止：当前文件下完就停，剩下的号不再处理":
+        "Stop requested: the current file finishes, then everything else is skipped",
+
+    # ---------- 批量 ----------
+    "还没加账号": "No accounts yet",
+    "先在 ① 里添加要备份的账号。\n\n可以直接打 Douyin 号或昵称，程序会自己去搜。":
+        "Add the accounts to archive in ① first.\n\nYou can just type a Douyin ID or nickname; the "
+        "app searches for it.",
+    "目录不可用": "Folder unavailable",
+    "日期格式": "Date format",
+    "起始日期请按 YYYY-MM-DD 填写": "Please enter the start date as YYYY-MM-DD",
+    "结束日期请按 YYYY-MM-DD 填写": "Please enter the end date as YYYY-MM-DD",
+    "开始处理 %d 个账号…": "Processing %d accounts…",
+    "======== 开始批量处理 %d 个账号 ========": "======== Batch start: %d accounts ========",
+    "已停止，剩下的号不再处理": "Stopped; remaining accounts are skipped",
+    "第 %d/%d 个账号": "Account %d/%d",
+    "⚠ 这个号没抓到作品，跳过": "⚠ Nothing collected from this account, skipping",
+    "（账号库写入失败：%s）": "(vault write failed: %s)",
+    "没有需要下载的（日期外 %d、已下过 %d、类型不符 %d）":
+        "Nothing to download (out of range %d, already downloaded %d, kind mismatch %d)",
+    "开始下载 %d 个文件": "Downloading %d files",
+    "（账号库记账失败：%s）": "(vault bookkeeping failed: %s)",
+    "[%d/%d] 完成：成功 %d，失败 %d": "[%d/%d] done: %d ok, %d failed",
+    "批量处理出错：%s": "Batch failed: %s",
+    "======== 全部结束：成功 %d，失败 %d ========": "======== All done: %d ok, %d failed ========",
+
+    # ---------- 其他 ----------
+    "选择保存位置的上一级目录": "Choose the parent folder to save into",
+    "没有失败项": "Nothing failed",
+    "上一次下载没有失败的文件。": "The last download had no failures.",
+    "⚠ 有 %d 个失败项搁了一天以上，Douyin 的播放地址多半已经过期（会报 403）。这种直接重新采集那个号更快，别死磕。":
+        "⚠ %d failed items are over a day old; Douyin's playback URLs have probably expired (403). "
+        "Re-collecting that account is faster than retrying.",
+    "重试 %d 个失败项…": "Retrying %d failed items…",
+    "重试结束：成功 %d，失败 %d": "Retry done: %d ok, %d failed",
+    "重试出错：%s": "Retry failed: %s",
+    "已拦下不在名单里的地址：%s": "Blocked an address that isn't on the allow-list: %s",
+    "打不开浏览器：%s": "Can't open the browser: %s",
+    "暂时查不到版本信息，稍后再试。": "Can't reach the version info right now; try again later.",
+    "已是最新。": "You're up to date.",
+    "有新版本 %s，点「升级」去官方页面看看。": "Version %s is available; press \"Upgrade\" to visit "
+                                        "the official page.",
+    "%s 使用说明": "%s — how to use",
+
+    # ---------- 使用说明（整段） ----------
+    "① 添加要备份的账号（可以加很多个）\n"
+    "   · 直接打 Douyin 号（如 91718726759）或昵称 → 点「添加」，程序自己去搜；\n"
+    "     搜到多个同名账号会弹窗让你选，绝不替你猜。\n"
+    "   · 也可以粘主页链接或分享文案。\n"
+    "   · 列表里点一下 →「删除选中」删掉；「清空列表」全部清掉。\n"
+    "   · 列表自动保存，下次打开还在。\n\n"
+    "② 设置下载范围\n"
+    "   · 日期留空 = 不限；点「全部」自动填成作品的真实范围\n"
+    "   · 类型：视频+图文 / 只要视频 / 只要图文\n"
+    "   · 按月分文件夹：作品多的号建议勾上\n"
+    "   · 节奏：保守最不容易被限速，标准是推荐的\n\n"
+    "③ 点「全部采集并下载」\n"
+    "   · 会按列表顺序，一个号一个号采集 + 下载；\n"
+    "   · 第一次需要在一个专用的浏览器窗口里扫码登录一次，之后会记住；\n"
+    "   · 每个号单独一个文件夹，文件名是「日期_描述_编号」；\n"
+    "   · 下过的会记住，重复跑也不会重复下。\n\n"
+    "说明：\n"
+    "· 平时不联网，不经过任何服务器，不上传任何数据；\n"
+    "  只有点「检查更新」时才发一次 GET，不带标识、不传内容。\n"
+    "· 采集时别在那个浏览器窗口里手动滚动，会打断它。\n"
+    "· 一次下太多（几百个）可能被 Douyin 限速，歇几分钟点「重试失败项」。":
+        "① Add the accounts to archive (as many as you like)\n"
+        "   · Type a Douyin ID (e.g. 91718726759) or a nickname → press \"Add\"; the app searches "
+        "for it.\n"
+        "     If several accounts share the name, it asks you to pick — it never guesses.\n"
+        "   · You can also paste a profile link or share text.\n"
+        "   · Click a row, then \"Remove selected\"; \"Clear list\" empties the whole list.\n"
+        "   · The list saves itself and is still there next time.\n\n"
+        "② Set the download range\n"
+        "   · Blank dates = no limit; \"All\" fills in the real range of the works\n"
+        "   · Kind: video + photo / video only / photo only\n"
+        "   · Split by month: worth ticking for accounts with a lot of posts\n"
+        "   · Pace: cautious is least likely to be rate-limited; standard is recommended\n\n"
+        "③ Press \"Collect and download all\"\n"
+        "   · It works down the list, one account at a time: collect, then download;\n"
+        "   · The first run needs one QR login in a dedicated browser window; it is remembered "
+        "after that;\n"
+        "   · Each account gets its own folder, files named \"date_caption_id\";\n"
+        "   · Downloaded items are remembered, so re-running never downloads them twice.\n\n"
+        "Notes:\n"
+        "· Normally offline: no server in between, nothing uploaded;\n"
+        "  only \"Check for updates\" sends a single GET, with no identifier and none of your "
+        "content.\n"
+        "· Don't scroll that browser window by hand while collecting — it interrupts the run.\n"
+        "· Downloading hundreds at once may get you rate-limited by Douyin; wait a few minutes and "
+        "press \"Retry failed\".",
+}
+
+
+def tr(s):
+    """中文原文 → 当前语言。英文模式下查不到就原样返回。"""
+    if LANG == "zh":
+        return s
+    return EN.get(s, s)
+
+
+def get_lang():
+    return LANG
+
+
+def set_lang(code):
+    global LANG
+    LANG = "en" if str(code).lower().startswith("en") else "zh"
+    return LANG
+
+
+def untranslated(zh_strings):
+    """自检用：列出还没英文的原文（英文模式下会露出中文的那些）"""
+    return [s for s in zh_strings if s not in EN]
