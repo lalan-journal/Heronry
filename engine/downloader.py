@@ -1,0 +1,354 @@
+"""下载器：并发下载视频 / 图片，自动命名与去重"""
+import os
+import re
+import threading
+import time
+import urllib.request
+import urllib.error
+
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36")
+REFERER = "https://www.douyin.com/"
+
+# 失败退避：第一次等 1 秒，之后 2 / 5 / 10 秒。抖音 CDN 偶发抽风时，
+# 死磕固定间隔只会让风控更快盯上，拉开间隔命中率反而高。
+BACKOFF = (1.0, 2.0, 5.0, 10.0)
+MIN_BYTES = 1024          # 小于这个数基本是拿到了错误页，不是真的媒体文件
+
+_BAD = re.compile(r'[\\/:*?"<>|\r\n\t]')
+_EMOJI = re.compile('[\U0001F000-\U0001FAFF\u2600-\u27BF\uFE00-\uFE0F\u2B00-\u2BFF]')
+_TOPIC = re.compile(r"#[^#\s]{1,40}")
+
+
+def clean(s, n=30):
+    s = str(s or "")
+    s = _TOPIC.sub(" ", s)          # 去掉 #话题 标签，文件名干净些
+    s = _EMOJI.sub("", s)
+    s = _BAD.sub("_", s)
+    s = re.sub(r"\s+", " ", s).strip(" ._")
+    if len(s) > n:
+        s = s[:n].strip(" ._")
+    return s or "无标题"
+
+
+def ymd(ts):
+    try:
+        return time.strftime("%Y%m%d", time.localtime(int(ts)))
+    except Exception:
+        return "00000000"
+
+
+def ext_of(url, fallback):
+    try:
+        p = url.split("?")[0].split("#")[0]
+        m = re.search(r"\.([A-Za-z0-9]{2,5})$", p)
+        if m:
+            e = m.group(1).lower()
+            if e in ("mp4", "m4a", "jpg", "jpeg", "png", "webp", "heic", "gif"):
+                return e
+    except Exception:
+        pass
+    return fallback
+
+
+def default_download_dir():
+    try:
+        import winreg
+        k = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
+        h = winreg.OpenKey(winreg.HKEY_CURRENT_USER, k)
+        v = winreg.QueryValueEx(h, "{374DE290-123F-4565-9164-39C4925E467B}")[0]
+        return os.path.expandvars(v)
+    except Exception:
+        p = os.path.join(os.path.expanduser("~"), "Downloads")
+        return p if os.path.isdir(p) else os.path.expanduser("~")
+
+
+class Job:
+    __slots__ = ("url", "path", "aid", "label", "last", "uid")
+
+    def __init__(self, url, path, aid, label, last=False, uid=""):
+        self.url = url
+        self.path = path
+        self.aid = aid
+        self.label = label
+        self.last = last
+        self.uid = uid
+
+
+def _unique_path(path):
+    if not os.path.exists(path):
+        return path
+    base, ext = os.path.splitext(path)
+    for i in range(1, 999):
+        p = "%s(%d)%s" % (base, i, ext)
+        if not os.path.exists(p):
+            return p
+    return path
+
+
+def _real_ext(path):
+    """按文件头判断真实类型，抖音图片常常是 webp 但 URL 后缀看不出来"""
+    try:
+        with open(path, "rb") as f:
+            h = f.read(16)
+    except Exception:
+        return None
+    if h[:4] == b"RIFF" and h[8:12] == b"WEBP":
+        return "webp"
+    if h[:2] == b"\xff\xd8":
+        return "jpg"
+    if h[:8] == b"\x89PNG\r\n\x1a\n":
+        return "png"
+    if h[4:8] == b"ftyp":
+        return "mp4"
+    if h[:3] == b"GIF":
+        return "gif"
+    return None
+
+
+def _fix_ext(path):
+    real = _real_ext(path)
+    if not real:
+        return path
+    base, ext = os.path.splitext(path)
+    cur = ext.lower().lstrip(".")
+    if cur == real or (real == "jpg" and cur == "jpeg"):
+        return path
+    newp = base + "." + real
+    if os.path.exists(newp):
+        newp = _unique_path(newp)
+    try:
+        os.replace(path, newp)
+        return newp
+    except Exception:
+        return path
+
+
+def _size(p):
+    try:
+        return os.path.getsize(p)
+    except Exception:
+        return 0
+
+
+def _rm(p):
+    try:
+        if os.path.exists(p):
+            os.remove(p)
+    except Exception:
+        pass
+
+
+def _pull(url, tmp, have, timeout, stop_flag):
+    """真正拉一次数据，返回 (已写入字节数, 期望总字节数)
+
+    have > 0 时带 Range 头续传；服务端回 200 说明不认 Range，只能从头写。
+    """
+    headers = {
+        "User-Agent": UA,
+        "Referer": REFERER,
+        "Accept": "*/*",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+    }
+    if have > 0:
+        headers["Range"] = "bytes=%d-" % have
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        code = getattr(r, "status", 200) or 200
+        clen = int(r.headers.get("Content-Length") or 0)
+        if code == 206 and have > 0:
+            # Content-Range: bytes 1024-9999/10000 —— 末尾才是文件总长
+            m = re.search(r"/(\d+)\s*$", r.headers.get("Content-Range") or "")
+            total = int(m.group(1)) if m else (have + clen if clen else 0)
+            mode, got = "ab", have
+        else:
+            total, mode, got = clen, "wb", 0
+        with open(tmp, mode) as f:
+            while True:
+                if stop_flag and stop_flag.is_set():
+                    raise RuntimeError("已取消")
+                chunk = r.read(256 * 1024)
+                if not chunk:
+                    break
+                f.write(chunk)
+                got += len(chunk)
+    return got, total
+
+
+def download_one(url, path, retries=4, timeout=30, stop_flag=None):
+    """下载单个文件，支持断点续传
+
+    与旧版的区别：
+      1. 上次中断留下的 .part 会从断点接着下（Ctrl+停止 后再开也不会重头来）
+      2. 长度严格比对，不再「到 90% 就算完」—— 差一个字节都重下
+      3. 空文件 / 错误页（< 1KB）直接判失败，不写进已下载记录
+      4. 网络类失败保留 .part，内容类失败清掉 .part
+    """
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    path = _unique_path(path)
+    tmp = path + ".part"
+    last_err = ""
+    keep = True
+
+    for attempt in range(retries):
+        if stop_flag and stop_flag.is_set():
+            raise RuntimeError("已取消")
+
+        have = _size(tmp)
+        keep = True                     # 失败时是否留着 .part 下次续
+        try:
+            size, total = _pull(url, tmp, have, timeout, stop_flag)
+            if total and size < total:
+                keep = False            # 长度对不上，文件多半是坏的，删了重下
+                raise RuntimeError("下载不完整 %d/%d" % (size, total))
+            if size < MIN_BYTES:
+                keep = False
+                raise RuntimeError("只拿到 %d 字节，可能被拦了" % size)
+            os.replace(tmp, path)
+            return _fix_ext(path)
+
+        except Exception as e:
+            last_err = str(e) or e.__class__.__name__
+
+            if isinstance(e, urllib.error.HTTPError):
+                # 416 = Range 起点越过文件末尾，说明上次其实已经下全了
+                if e.code == 416 and have > 0 and _size(tmp) > 0:
+                    os.replace(tmp, path)
+                    return _fix_ext(path)
+                if e.code in (401, 403, 404, 410):
+                    keep = False        # 链接失效，续传没意义
+                last_err = "HTTP %d" % e.code
+
+            if "已取消" in last_err:
+                raise RuntimeError("已取消")
+            if not keep:
+                _rm(tmp)
+            if attempt < retries - 1:
+                time.sleep(BACKOFF[min(attempt, len(BACKOFF) - 1)])
+
+    if keep and _size(tmp):
+        last_err += "（已保留 %d 字节，下次接着下）" % _size(tmp)
+    raise RuntimeError(last_err or "下载失败")
+
+
+def build_jobs(items, download_root, nick, uid, types="all", skip_done=None,
+               date_from=None, date_to=None, by_month=False):
+    """返回 (jobs, stat)"""
+    base = os.path.join(download_root, "抖音备份", clean(nick or "抖音作品", 30))
+    jobs = []
+    stat = {"dated_out": 0, "skipped_done": 0, "type_out": 0, "no_url": 0}
+
+    ordered = sorted(items, key=lambda x: x.get("ct") or 0)
+    for it in ordered:
+        aid = it.get("id") or ""
+        if not aid:
+            continue
+        is_img = bool(it.get("imgs"))
+        if types == "video" and is_img:
+            stat["type_out"] += 1
+            continue
+        if types == "image" and not is_img:
+            stat["type_out"] += 1
+            continue
+        ct = int(it.get("ct") or 0)
+        if date_from and ct and ct < date_from:
+            stat["dated_out"] += 1
+            continue
+        if date_to and ct and ct > date_to:
+            stat["dated_out"] += 1
+            continue
+        if skip_done and uid and skip_done.is_done(uid, aid):
+            stat["skipped_done"] += 1
+            continue
+
+        head = "%s_%s_%s" % (ymd(ct), clean(it.get("desc"), 30), aid[-6:])
+        # 作品多的号平铺几百个文件不好找，按"年-月"分一层子目录
+        if by_month and ct:
+            folder = os.path.join(base, time.strftime("%Y-%m", time.localtime(ct)))
+        else:
+            folder = base
+        if is_img:
+            imgs = it["imgs"]
+            n = len(imgs)
+            for k, urls in enumerate(imgs):
+                u = urls[0] if urls else None
+                if not u:
+                    stat["no_url"] += 1
+                    continue
+                idx = "_%02d" % (k + 1) if n > 1 else ""
+                jobs.append(Job(u, os.path.join(folder, head + idx + "." + ext_of(u, "jpg")),
+                                aid, head + idx, uid=uid))
+        else:
+            play = it.get("play") or []
+            u = play[0] if play else ((it.get("br") or [{}])[0].get("u") if it.get("br") else None)
+            if not u:
+                stat["no_url"] += 1
+                continue
+            jobs.append(Job(u, os.path.join(folder, head + "." + ext_of(u, "mp4")), aid, head, uid=uid))
+    return jobs, stat
+
+
+class Downloader:
+    def __init__(self, concurrency=2, interval=0.8, on_progress=None,
+                 on_item_done=None, log=print, on_fail=None):
+        self.n = max(1, int(concurrency))
+        self.interval = float(interval)
+        self.on_progress = on_progress or (lambda **kw: None)
+        self.on_item_done = on_item_done or (lambda job, path: None)
+        self.on_fail = on_fail or (lambda job, err: None)
+        self.log = log
+        self.stop_flag = threading.Event()
+        self._q = []
+        self._lock = threading.Lock()
+        self.total = 0
+        self.done = 0
+        self.fail = 0
+        self.failed_jobs = []
+
+    def run(self, jobs):
+        self.stop_flag.clear()
+        self.total = len(jobs)
+        self.done = 0
+        self.fail = 0
+        self.failed_jobs = []
+        idx = [0]
+        lock = threading.Lock()
+
+        def worker():
+            while not self.stop_flag.is_set():
+                with self._lock:
+                    if not self._q:
+                        return
+                    job = self._q.pop(0)
+                    idx[0] += 1
+                    seq = idx[0]
+                try:
+                    p = download_one(job.url, job.path, stop_flag=self.stop_flag)
+                    with lock:
+                        self.done += 1
+                    self.on_item_done(job, p)
+                except Exception as e:
+                    with lock:
+                        self.fail += 1
+                        self.failed_jobs.append(job)
+                    self.log("✗ %s（%s）" % (job.label[:40], e))
+                    try:
+                        self.on_fail(job, str(e))
+                    except Exception:
+                        pass
+                self.on_progress(done=self.done, fail=self.fail, total=self.total,
+                                 seq=seq, label=job.label)
+                # 主动降速：每个文件之间停一下，别把抖音 CDN 惹毛
+                if self.interval > 0:
+                    time.sleep(self.interval + (time.time() % 1) * 0.4)
+
+        self._q = list(jobs)
+        threads = [threading.Thread(target=worker, daemon=True) for _ in range(self.n)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        return self.done, self.fail
+
+    def cancel(self):
+        self.stop_flag.set()
