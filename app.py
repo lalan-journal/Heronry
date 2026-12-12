@@ -27,7 +27,7 @@ from engine.vault import Vault
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.1.0"
+VERSION = "2.1.1"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
@@ -363,7 +363,7 @@ class VaultWindow(tk.Toplevel):
     COLS = (("status", tr("状态"), 62, "center"),
             ("nick", tr("作者昵称"), 150, "w"),
             ("uniq", tr("Douyin 号"), 134, "w"),
-            ("work", tr("最近作品"), 90, "center"),
+            ("work", tr("最近作品"), 116, "center"),   # 2026-12-12 08:30 全放得下
             ("count", tr("下载数"), 66, "center"),
             ("last", tr("最近下载"), 108, "center"),
             ("dir", tr("保存目录"), 250, "w"))
