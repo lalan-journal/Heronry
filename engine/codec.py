@@ -1,29 +1,40 @@
 # -*- coding: utf-8 -*-
-"""转成 MP3 —— 可选的外挂 ffmpeg
+"""转成 MP3 —— ffmpeg 内置在 exe 尾部，第一次用到才解出来
 
-主程序 12 MB，不带转码器。原因很实在：静态编译的 ffmpeg 一个文件就 100 MB，
-塞进 exe 会让每个用户都为「多数人用不到」的功能多下 90 MB。所以拆成两件东西：
+ffmpeg.exe 有 100 MB，压进包只有 37 MB。做法是把它「贴」在 exe 的最后面：
+PyInstaller 的启动器是从文件尾往前找自己的包头，多挂一截照样认（实测过），
+运行时按包尾那 80 字节页脚定位、边拷边校验，解到 codec 目录 —— 只解一次。
 
-    Heronry.exe         12 MB     不装组件也能用，只是没有「转成 MP3」
-    codec\\ffmpeg.exe    ~100 MB   要转码时自己下，放进软件旁边的 codec 目录
+    Heronry.exe    ~52 MB    一个文件，转码能力就在里面（ffmpeg 压着放）
+    codec\\ffmpeg.exe         第一次转码时自动解出（约 100 MB），之后离线可用
+
+两件不做的事，各有理由：
+  · 不在启动时解 —— 多数人不用转码，没必要每次开软件都往磁盘写 100 MB；
+  · 不塞进 PyInstaller 归档 —— onefile 每次启动都要把归档整个解到临时目录，
+    挂上 100 MB 的 ffmpeg 就是每次开窗都慢一两秒。
 
 找的顺序不猜、也不乱翻硬盘：
     1. <exe 目录>\\codec\\ffmpeg.exe（codec 下面再套一层 bin\\ 也认）
-    2. <exe 目录>\\ffmpeg.exe（解压时直接倒在软件旁边的情况）
-    3. PATH 里的 ffmpeg（本来就装过的用户不用再放一份）
+    2. %LOCALAPPDATA%\\Heronry\\codec\\ffmpeg.exe（exe 放在只读目录时的退路）
+    3. <exe 目录>\\ffmpeg.exe（有人习惯把 ffmpeg 直接丢旁边）
+    4. PATH 里的 ffmpeg（本来就装过的用户不用再解一份）
 
 转码只出 MP3（libmp3lame 固定码率）。视频文件只取音轨，转完通常只有原视频的
 几十分之一，车载、老播放器、剪辑软件都直接认。
 
-两条底线：
-  · 组件不在就明确说「没装」，不去猜、不去下、不偷偷联网 —— 下载页由用户自己点开；
-  · 转码失败只影响这一个文件，原文件不动（除非用户自己勾了「转完删原文件」）。
+三条底线：
+  · 全离线：解包只读自己这个 exe，不联网、不下载、不传任何东西；
+  · 组件实在解不出来就明确说「没找到」，让人手动放一个，不假装能转；
+  · 转码失败只影响这一个文件，原文件不动（除非用户自己关了「保留原文件」）。
 """
+import hashlib
 import os
 import queue
 import re
 import shutil
+import struct
 import subprocess
+import sys
 import threading
 
 from engine.store import app_dir
@@ -35,6 +46,11 @@ MEDIA_EXT = AUDIO_EXT + VIDEO_EXT
 FFMPEG = "ffmpeg.exe" if os.name == "nt" else "ffmpeg"
 _NO_WIN = 0x08000000 if os.name == "nt" else 0     # CREATE_NO_WINDOW
 _MIN_SIZE = 1 << 20                                # 不到 1 MB 的 ffmpeg 是没下完的残片
+
+# 贴在 exe 尾部的页脚：魔数 + 压缩长度 + 原始长度 + sha256(原文)，共 88 字节
+PAY_MAGIC = b"HRNCODEC"
+PAY_FOOT = 88
+_CHUNK = 1 << 20
 
 _DUR = re.compile(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
 _TIME = re.compile(r"time=\s*(\d+):(\d+):(\d+(?:\.\d+)?)")
@@ -50,11 +66,21 @@ def codec_dir():
     return os.path.join(app_dir(), "codec")
 
 
+def local_dir():
+    """exe 放在只读地方（U 盘、Program Files）时的退路：用户自己的目录"""
+    base = (os.environ.get("LOCALAPPDATA")
+            or os.environ.get("APPDATA")
+            or os.path.expanduser("~"))
+    return os.path.join(base, "Heronry", "codec")
+
+
 def candidates():
     """所有认的位置。界面上照这个说，用户就知道该往哪儿放"""
     root = codec_dir()
+    loc = local_dir()
     out = [os.path.join(root, FFMPEG),
            os.path.join(root, "bin", FFMPEG),
+           os.path.join(loc, FFMPEG),
            os.path.join(app_dir(), FFMPEG)]
     # 解压时常见多套一层：codec\ffmpeg-9.0.2-essentials_build\bin\ffmpeg.exe
     if os.path.isdir(root):
@@ -107,6 +133,156 @@ def version(ff="", refresh=False):
     except Exception:
         pass
     return _ver
+
+
+# ---------- exe 里带的那份组件（deflate 压着放，解的时候再还原） ----------
+def _self_exe():
+    """自己的 exe；源码运行时没有可解的东西"""
+    if getattr(sys, "frozen", False):
+        return sys.executable or ""
+    return ""
+
+
+def payload_info():
+    """返回 {"off","packed","raw","sha256"}；没有内置载荷返回 None
+
+    只读最后 88 字节，不翻整个文件 —— 50 MB 的 exe 每次开窗都扫一遍没意义。
+    """
+    exe = _self_exe()
+    if not exe:
+        return None
+    try:
+        total = os.path.getsize(exe)
+        if total <= PAY_FOOT + _MIN_SIZE:
+            return None
+        with open(exe, "rb") as f:
+            f.seek(total - PAY_FOOT)
+            foot = f.read(PAY_FOOT)
+    except Exception:
+        return None
+    if len(foot) != PAY_FOOT or foot[:8] != PAY_MAGIC:
+        return None
+    try:
+        packed, raw = struct.unpack("<QQ", foot[8:24])
+        digest = foot[24:].decode("ascii", "replace").strip().lower()
+    except Exception:
+        return None
+    off = total - PAY_FOOT - packed
+    if (packed < 1024 or raw < _MIN_SIZE or off <= 0 or len(digest) != 64
+            or packed > raw * 2):
+        return None
+    return {"off": off, "packed": packed, "raw": raw, "sha256": digest}
+
+
+def has_payload():
+    """这个 exe 里带没带组件（源码运行时永远 False）"""
+    return payload_info() is not None
+
+
+def payload_size():
+    """组件在 exe 里占多少字节（压着的）"""
+    info = payload_info()
+    return info["packed"] if info else 0
+
+
+def payload_raw():
+    """组件解出来以后多大"""
+    info = payload_info()
+    return info["raw"] if info else 0
+
+
+def unpack(dst="", progress=None, stop=None):
+    """把内置组件解到 dst（默认 codec\\ffmpeg.exe）：边解压边校验
+
+    progress(0~1)；stop 是 threading.Event（关窗口时置位）。
+    先写 .part 再改名 —— 解到一半被打断不会留下一个「看着像能用」的半截文件。
+    """
+    import zlib
+    info = payload_info()
+    if not info:
+        raise RuntimeError("这个包里没有内置组件")
+    off, packed, raw, digest = info["off"], info["packed"], info["raw"], info["sha256"]
+    dst = dst or os.path.join(codec_dir(), FFMPEG)
+    try:
+        if (os.path.isfile(dst) and os.path.getsize(dst) == raw
+                and dst.lower().endswith(FFMPEG.lower())):
+            return dst                      # 已经解好了，别再写 100 MB
+    except Exception:
+        pass
+    d = os.path.dirname(dst)
+    if d:
+        os.makedirs(d, exist_ok=True)
+    tmp = dst + ".part"
+    _rm(tmp)
+    h = hashlib.sha256()
+    done = 0
+    try:
+        dec = zlib.decompressobj(-15)       # 裸 deflate，没有 zlib 包头
+        with open(_self_exe(), "rb") as src, open(tmp, "wb") as out:
+            src.seek(off)
+            left = packed
+            while left > 0:
+                if stop is not None and stop.is_set():
+                    raise RuntimeError("已取消")
+                blob = src.read(min(_CHUNK, left))
+                if not blob:
+                    break
+                left -= len(blob)
+                chunk = dec.decompress(blob)
+                if chunk:
+                    out.write(chunk)
+                    h.update(chunk)
+                    done += len(chunk)
+                if progress:
+                    try:
+                        progress(min(1.0, done / float(raw)))
+                    except Exception:
+                        pass
+            tail = dec.flush()
+            if tail:
+                out.write(tail)
+                h.update(tail)
+                done += len(tail)
+    except Exception:
+        _rm(tmp)
+        raise
+    if done != raw or h.hexdigest() != digest:
+        _rm(tmp)
+        raise RuntimeError("内置组件校验不对（可能被杀毒软件动过）")
+    os.replace(tmp, dst)
+    return dst
+
+
+def ensure(progress=None, stop=None):
+    """要用 ffmpeg 之前的准备：已经能找到就直接用，否则从自己 exe 里解一份
+
+    返回可用路径，实在没有返回空串。解不出来不抛异常 —— 调用方按「没有」处理，
+    别让转码队列因为一个 IO 问题整条挂掉。
+    """
+    ff = find()
+    if ff:
+        return ff
+    if not has_payload():
+        return ""
+    for d in (codec_dir(), local_dir()):
+        try:
+            dst = unpack(os.path.join(d, FFMPEG), progress=progress, stop=stop)
+        except Exception:
+            if stop is not None and stop.is_set():
+                return ""
+            continue
+        _ff_reset()
+        ff = find(refresh=True)
+        if ff:
+            version(refresh=True)
+            return ff
+    return ""
+
+
+def _ff_reset():
+    global _ff, _ver
+    _ff = ""
+    _ver = ""
 
 
 def can_do(path):
@@ -253,8 +429,10 @@ class Transcoder:
     """一条后台线程按顺序转；转码吃 CPU 和磁盘，并发只会把下载也拖慢"""
 
     def __init__(self, on_start=None, on_progress=None, on_done=None,
-                 on_fail=None):
+                 on_fail=None, on_prep=None):
         self.on_start = on_start or (lambda src, dst: None)
+        # on_prep(0~1)：第一次转码时把内置组件解出来，界面照这个显示进度
+        self.on_prep = on_prep or (lambda ratio: None)
         self.on_progress = on_progress or (lambda src, r, cur, total: None)
         self.on_done = on_done or (lambda src, dst, keep: None)
         self.on_fail = on_fail or (lambda src, err: None)
@@ -320,6 +498,10 @@ class Transcoder:
             try:
                 if not can_do(src):
                     raise RuntimeError("这个格式不用转")
+                if not ff:
+                    ff = ensure(progress=self.on_prep, stop=self._stop)
+                    if not ff:
+                        raise RuntimeError("转码组件没能就位")
                 dst = mp3_path(src)
                 try:
                     self.on_start(src, dst)
