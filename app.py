@@ -21,7 +21,7 @@ from engine import CDP
 from engine.browser import Browser, find_browser, load_cookies, save_cookies
 from engine.collector import Collector
 from engine.downloader import (Downloader, build_jobs, clean, default_download_dir,
-                               present_tails)
+                               present_files, present_tails)
 from engine.failq import FailQueue
 from engine import bilibili as bl
 from engine import himalaya as xm
@@ -31,7 +31,7 @@ from engine.vault import Vault
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.4.0"
+VERSION = "2.4.1"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
@@ -1488,6 +1488,9 @@ class App:
         self.bili_items = []                   # [{"ident","title","n"}] B 站视频 / 多P / 合集
         self._bili_kind = "audio"              # audio = 只取音频，video = 存视频
         self._bili_q = {"audio": 192, "video": 720}
+        # 文件名：日期前缀默认带（便于按时间排），编号后缀默认不带（只在同名时自动补）
+        self.bili_namedate_var = tk.BooleanVar(value=True)
+        self.bili_nameid_var = tk.BooleanVar(value=False)
         self._bili_detail = {}                 # ident -> 摊开后的条目，下载时不用再查一遍
         self._xm_titles = {}                   # 专辑 ID -> 标题（下载时回填列表用）
         self.collecting = False
@@ -2576,15 +2579,23 @@ class App:
             pass
 
     def _bili_fmt_update(self):
-        """列表下面那行格式说明，跟着「存什么」换"""
+        """列表下面那行格式说明，跟着「存什么」换；顺带说明文件名长什么样"""
         lbl = getattr(self, "_bili_fmt_lbl", None)
         if lbl is None:
             return
         try:
+            try:
+                _named = bool(self.bili_namedate_var.get())
+                _nameid = bool(self.bili_nameid_var.get())
+            except Exception:
+                _named, _nameid = True, False
+            tail = ""
+            if not _nameid:
+                tail = tr("；同名时自动补编号，不会覆盖")
             if self.bili_kind_var.get() == "video":
-                lbl.configure(text=tr("格式：MP4 · 整段单文件，含音轨"))
+                lbl.configure(text=tr("格式：MP4 · 整段单文件，含音轨") + tail)
             else:
-                lbl.configure(text=tr("格式：M4A · 原样保存，不转码"))
+                lbl.configure(text=tr("格式：M4A · 原样保存，不转码") + tail)
         except Exception:
             pass
 
@@ -2645,6 +2656,19 @@ class App:
                                highlightthickness=0).pack(side="left", padx=(6, 0))
             tk.Label(row, text=tr("整段 mp4，自带音轨"), bg=PANEL, fg=MUTED,
                      font=FONT_S).pack(side="left", padx=6)
+        # 右侧：文件名两个开关（日期前缀 / 编号后缀），默认只带日期
+        tk.Checkbutton(row, text=tr("带编号"), variable=self.bili_nameid_var,
+                       command=self._bili_fmt_update,
+                       bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
+                       activeforeground=CYAN, font=FONT_S, bd=0,
+                       highlightthickness=0).pack(side="right", padx=(0, 8))
+        tk.Checkbutton(row, text=tr("带日期"), variable=self.bili_namedate_var,
+                       command=self._bili_fmt_update,
+                       bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
+                       activeforeground=CYAN, font=FONT_S, bd=0,
+                       highlightthickness=0).pack(side="right", padx=(0, 4))
+        tk.Label(row, text=tr("文件名"), bg=PANEL, fg=MUTED,
+                 font=FONT_S).pack(side="right", padx=(0, 6))
         self._bili_fmt_update()
 
     def _bili_ident_of(self, it):
@@ -2902,9 +2926,11 @@ class App:
             eps, d, title, "bili:" + ident, mode=kind, quality=q,
             date_from=from_ts, date_to=to_ts,
             skip_done=self.store if self.skip_var.get() else None,
-            present=present_tails(guess),
+            present=present_files(guess),
             by_month=self.month_var.get(), log=self.log,
-            stop=lambda: self.stop_flag)
+            stop=lambda: self.stop_flag,
+            name_date=self.bili_namedate_var.get(),
+            name_id=self.bili_nameid_var.get())
         self._cur_base = base
         return jobs, stat, base
 
