@@ -294,6 +294,29 @@ def _pick_url(main, backups):
     return order[0] if order else ""
 
 
+def _all_urls(main, backups):
+    """全部候选地址，upos 优先、去重
+
+    比 _pick_url 多做一件事：把整条候选链都留下。同为 upos 镜像，
+    实测也有 0.2 MB/s 与 7.6 MB/s 的差别（mirrorhw 对上 mirrorhwb），
+    光看域名猜不出来，只能下之前各拉一小段比一比。见 downloader.probe_best。
+    """
+    cands = list(backups or [])
+    upos = [u for u in cands if "upos" in u]
+    other = [u for u in cands if "upos" not in u]
+    order = upos + ([main] if main else []) + other
+    seen, out = set(), []
+    for u in order:
+        if not u:
+            continue
+        key = u.split("?")[0]
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(u)
+    return out
+
+
 def media(bvid, cid, mode="audio", quality=132, timeout=25):
     """取一条可下的地址，返回 {"url","ext","kbps"/"qh","size"}，失败抛 RuntimeError
 
@@ -316,8 +339,9 @@ def media(bvid, cid, mode="audio", quality=132, timeout=25):
             if not durl:
                 raise RuntimeError("这个视频没有可下的音频流")
             d0 = durl[0]
-            return {"url": _pick_url(d0.get("url") or "",
-                                     d0.get("backup_url") or d0.get("backupUrl") or []),
+            u_all = _all_urls(d0.get("url") or "",
+                              d0.get("backup_url") or d0.get("backupUrl") or [])
+            return {"url": u_all[0] if u_all else "", "urls": u_all,
                     "ext": "mp4", "kbps": 0,
                     "note": "这个视频没有单独的音频流，按整段 mp4 存（一样能听）",
                     "size": sum(int(x.get("size") or 0) for x in durl)}
@@ -327,10 +351,10 @@ def media(bvid, cid, mode="audio", quality=132, timeout=25):
         bw = int(a.get("bandwidth") or 0)
         main = a.get("baseUrl") or a.get("base_url") or ""
         baks = a.get("backupUrl") or a.get("backup_url") or []
-        return {"url": _pick_url(main, baks),
+        u_all = _all_urls(main, baks)
+        return {"url": u_all[0] if u_all else "", "urls": u_all,
                 "ext": "m4a", "kbps": kbps,
-                "size": int(bw * dur / 8) if (bw and dur) else 0,
-                "backup": [main] if main and _pick_url(main, baks) != main else []}
+                "size": int(bw * dur / 8) if (bw and dur) else 0}
 
     qn = VIDEO_QN.get(int(quality or 720), 64)
     d = _api("/x/player/playurl",
@@ -344,7 +368,8 @@ def media(bvid, cid, mode="audio", quality=132, timeout=25):
     d0 = durl[0]
     main = d0.get("url") or ""
     baks = d0.get("backup_url") or d0.get("backupUrl") or []
-    return {"url": _pick_url(main, baks),
+    u_all = _all_urls(main, baks)
+    return {"url": u_all[0] if u_all else "", "urls": u_all,
             "ext": "mp4",
             "qh": int(d.get("quality") or 0),
             "size": int(d0.get("size") or 0)}
@@ -476,8 +501,13 @@ def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
             folder = os.path.join(base, time.strftime("%Y-%m", time.localtime(ct / 1000.0)))
         else:
             folder = base
+        # 候选链一起塞给 Job：同为 upos 镜像也有 0.2 与 7.6 MB/s 的差别，
+        # 下之前让下载器各探一小段挑最快的（见 downloader.probe_best）
         jobs.append(Job(url, os.path.join(folder, fname), tid,
-                        e.get("title") or head, uid=uid))
+                        e.get("title") or head, uid=uid,
+                        urls=m.get("urls") or [url]))
+        if m.get("size"):
+            say("  · %s，约 %.1f MB" % (ext.upper(), m["size"] / 1048576.0))
         kept += 1
         # 连打接口容易被限速，取一条地址歇一下
         if len(entries) > 3:
