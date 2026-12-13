@@ -173,9 +173,14 @@ EN = {
         "Public posts (videos and photo posts) from a Douyin profile, saved to your own computer, "
         "filed by date, already-downloaded ones skipped, several accounts queued, shortfalls "
         "topped up automatically.",
-    "平时不联网。只有你点「检查更新」时，程序才发一次 GET 到 api.github.com，不带标识、不传任何内容。":
-        "Normally offline. Only when you press \"Check for updates\" does the app send a single GET "
-        "to api.github.com, with no identifier and none of your content.",
+    "抖音源平时不联网。选喜马拉雅时要联网：连 www.ximalaya.com 读专辑的公开 RSS，"
+    "再连音频服务器 xmcdn.com 取文件本身。两处都只读、不带账号、不上传任何内容；"
+    "「检查更新」是唯一一次主动去 api.github.com 的请求，带上软件名与版本号，不带标识。":
+        "Offline for Douyin. With Ximalaya the app does go online: it reads the album's"
+        " public RSS from www.ximalaya.com, then fetches the audio file itself from xmcdn.com."
+        " Both are read-only, carry no account and upload nothing. The one request to"
+        " api.github.com is \"Check for updates\", carrying the app name and version and no"
+        " identifier.",
     "采集时用的是系统自带的 Edge，登录状态只存在本机这个目录里。":
         "Collection uses the Edge that is already on your system; the login state stays in this "
         "folder on this machine only.",
@@ -229,11 +234,13 @@ EN = {
     "打不开下载目录：%s": "Can't open the download folder: %s",
     "内容备份": "Content archiver",
     # 顶栏副标题：说的是"存什么"，不绑死某个平台，将来接别的内容源也不用改
-    "短视频 · 音频备份": "Video & audio archive",
+    "抖音 · 喜马拉雅 下载器": "Douyin & Ximalaya downloader",
     "浅色": "Light",
     "深色": "Dark",
     "本地运行 · 仅「检查更新」时联网一次":
         "Offline · one GET on update check",
+    "联网读公开 RSS · 不上传任何内容":
+        "Reads the public RSS online · nothing uploaded",
     "免责": "Legal",
 
     # ---------- 主界面 ----------
@@ -496,6 +503,11 @@ EN = {
     "%s 使用说明": "%s — how to use",
 
     # ---------- 使用说明（整段） ----------
+    "⓪ 先选内容源（① 卡片最上面两个按钮）\n"
+    "   · 抖音 · 视频 / 图文：走浏览器采集，要扫一次码登录；\n"
+    "   · 喜马拉雅 · 播客音频：只读专辑自己的公开 RSS，不用浏览器、不用登录、不碰付费墙；\n"
+    "     免费播客有 Feed，会员 / 付费专辑服务端直接返回空，本来就抓不到。\n"
+    "   · 音频原样存成 M4A（手机、电脑、剪辑软件都能直接放），不转码，不损失音质。\n\n"
     "① 添加要备份的账号（可以加很多个）\n"
     "   · 直接打 Douyin 号（如 91718726759）或昵称 → 点「添加」，程序自己去搜；\n"
     "     搜到多个同名账号会弹窗让你选，绝不替你猜。\n"
@@ -516,11 +528,20 @@ EN = {
     "   · 采完会跟主页上的作品数对一下，差得多的自动再采一遍；\n"
     "     下载失败的也会自动重试一次，两次都不行的才留给你点「重试失败项」。\n\n"
     "说明：\n"
-    "· 语言和深浅色直接点右上角那两个按钮，不用进菜单。\n"
-    "· 平时不联网，不经过任何服务器，不上传任何数据；\n"
-    "  只有点「检查更新」时才发一次 GET，不带标识、不传内容。\n"
+    "· 语言和深浅色直接点右上角那两个按钮。\n"
+    "· 抖音源平时不联网，不经过任何服务器，不上传任何数据；\n"
+    "  喜马拉雅源要联网：连 ximalaya.com 读专辑的公开 RSS、连 xmcdn.com 取音频；\n"
+    "  「检查更新」是唯一一次主动去 api.github.com 的请求，不带标识、不传内容。\n"
     "· 采集时别在那个浏览器窗口里手动滚动，会打断它。\n"
     "· 一次下太多（几百个）可能被 Douyin 限速，歇几分钟点「重试失败项」。":
+        "⓪ Pick a source first (the two buttons at the top of card ①)\n"
+        "   · Douyin · video / photo posts: collected through a browser; one QR login;\n"
+        "   · Ximalaya · podcast audio: reads only each album's public RSS — no browser, no "
+        "login, no paywall;\n"
+        "     free podcasts have a feed; member and paid albums return nothing, so they are out "
+        "of reach by design.\n"
+        "   · Audio is saved as M4A untouched (phones, computers and editors all play it) — no "
+        "transcoding, no quality loss.\n\n"
         "① Add the accounts to archive (as many as you like)\n"
         "   · Type a Douyin ID (e.g. 91718726759) or a nickname → press \"Add\"; the app searches "
         "for it.\n"
@@ -546,13 +567,92 @@ EN = {
         "     failed downloads are retried once too — only what fails twice waits for \"Retry "
         "failed\".\n\n"
         "Notes:\n"
-        "· Language and dark/light are the two buttons at the top right — no menu needed.\n"
-        "· Normally offline: no server in between, nothing uploaded;\n"
-        "  only \"Check for updates\" sends a single GET, with no identifier and none of your "
-        "content.\n"
+        "· Language and dark/light are the two buttons at the top right.\n"
+        "· Douyin runs offline: no server in between, nothing uploaded;\n"
+        "  Ximalaya does go online — it reads the public RSS from ximalaya.com and the audio\n"
+        "  from xmcdn.com, nothing else. \"Check for updates\" is the single request to\n"
+        "  api.github.com: no identifier, none of your content.\n"
         "· Don't scroll that browser window by hand while collecting — it interrupts the run.\n"
         "· Downloading hundreds at once may get you rate-limited by Douyin; wait a few minutes and "
         "press \"Retry failed\".",
+
+    # ---------- 喜马拉雅（公开 RSS，音频） ----------
+    "内容源": "Source",
+    "抖音 · 视频 / 图文": "Douyin · video / photo posts",
+    "喜马拉雅 · 播客音频": "Ximalaya · podcast audio",
+    "① 添加要下载的专辑（可以加多个）": "① Albums to download (add as many as you like)",
+    "● 公开 RSS · 不用登录": "● Public RSS · no login",
+    "粘专辑链接，或直接打专辑 ID（如 79488738）":
+        "Paste an album link, or type the album ID (e.g. 79488738)",
+    "多个专辑可以用逗号或换行隔开，一次全加进来；只认免费播客，会员 / 付费专辑抓不到":
+        "Separate several albums with commas or new lines to add them at once; "
+        "free podcasts only — member and paid albums have no public feed",
+    "格式：M4A · 原样保存，不转码": "Format: M4A · saved as is, no transcoding",
+    "音频来自专辑自己的公开 Feed": "Audio comes from each album's own public feed",
+    "音频不分类别，专辑里有什么就下什么":
+        "Audio has no categories — whatever the album holds gets downloaded",
+    "全部下载": "Download all",
+    "把公开的作品和播客音频，按日期存到本地。":
+        "Public posts and podcast audio, filed by date on your own computer.",
+    "两个内容源：抖音账号主页上公开的视频、图文；喜马拉雅免费播客专辑的音频。"
+    "都按日期归档，下过的自动跳过，多个账号 / 专辑排队，没下全的会自己补一遍。"
+    "喜马拉雅只读专辑自己的公开 RSS，会员和付费专辑根本没有 Feed，也就抓不到；"
+    "音频原样保存成 M4A，不转码、不损失音质。":
+        "Two sources: public videos and photo posts from Douyin profiles, and audio from free "
+        "Ximalaya podcast albums. Both are filed by date, already-downloaded items are skipped, "
+        "accounts and albums are queued, and short runs are collected again automatically. "
+        "For Ximalaya it only reads each album's own public RSS — member and paid albums have no "
+        "feed at all, so they simply cannot be reached. Audio is saved as M4A untouched: no "
+        "transcoding, no quality loss.",
+    "抖音采集用的是系统自带的 Edge，登录状态只存在本机这个目录里；"
+    "喜马拉雅不用浏览器，也不需要登录。":
+        "Douyin collection uses the built-in Edge, and the login state stays in this folder on "
+        "your own machine. Ximalaya needs neither a browser nor a login.",
+    "⓪ 先选内容源（① 卡片最上面两个按钮）":
+        "⓪ Pick a source first (the two buttons at the top of card ①)",
+    "共 %d 个专辑": "%d albums",
+    "（待取名）": "(no title yet)",
+    "本地已记录 %d 集": "%d episodes on record",
+    "先在列表里点一下要删的（按住 Ctrl 可以多选）。":
+        "Click the row you want to remove first (hold Ctrl to pick several).",
+    "把列表里的 %d 个都清掉？\n\n只清列表，已经下到硬盘的文件不受影响。":
+        "Clear all %d items in the list?\n\nOnly the list is cleared; "
+        "files already on disk are untouched.",
+    "先粘专辑链接，或者直接打专辑 ID（如 79488738）。":
+        "Paste an album link, or just type the album ID (e.g. 79488738).",
+    "正在读取专辑信息…": "Reading album info…",
+    "看不懂这一条，跳过：%s": "Can't read this line, skipped: %s",
+    "没有可加的专辑": "No album to add",
+    "专辑 %s 读不到：%s": "Album %s unreadable: %s",
+    "已加入：《%s》 %d 集": "Added: %s — %d episodes",
+    "已添加 %d 个专辑": "Added %d albums",
+    "一个也没加进来": "Nothing was added",
+    "选择专辑 ID 清单": "Choose an album-ID list",
+    "先加几个专辑再导出。": "Add a few albums first.",
+    "导出专辑清单": "Export album list",
+    "喜马拉雅-专辑清单.txt": "Ximalaya-albums.txt",
+    "# 喜马拉雅专辑清单": "# Ximalaya album list",
+    "喜马拉雅专辑清单": "Ximalaya album list",
+    "还没加专辑": "No album yet",
+    "先在 ① 里添加要下载的专辑。\n\n粘专辑链接，或直接打专辑 ID（如 79488738）。":
+        "Add the albums you want in ①.\n\nPaste an album link, or just type the album ID "
+        "(e.g. 79488738).",
+    "开始处理 %d 个专辑…": "Starting %d albums…",
+    "======== 开始下载 %d 个专辑 ========": "======== downloading %d albums ========",
+    "第 %d/%d 个专辑": "Album %d/%d",
+    "读不到这个专辑：%s": "Can't read this album: %s",
+    "《%s》：共 %d 集": "%s: %d episodes",
+    "这个专辑里没有可下载的音频": "This album has no downloadable audio",
+    "其中 %d 集以前下过、但当前目录里找不到，重新下一份":
+        "%d episodes were downloaded before but are missing from this folder — fetching again",
+    "没有需要下载的（日期外 %d、已下过 %d）":
+        "Nothing to download (outside range %d, already have %d)",
+    "已停止，剩下的专辑不再处理": "Stopped; the remaining albums are skipped",
+    "批量下载出错：%s": "Batch download failed: %s",
+    "音频这边日期留空就是全部；要限范围就手填 YYYY-MM-DD":
+        "Leave the dates empty for everything; type YYYY-MM-DD to limit the range",
+    "已请求停止：当前文件下完就停，剩下的不再处理":
+        "Stop requested: the current file finishes, nothing else starts",
 }
 
 
@@ -576,3 +676,103 @@ def set_lang(code):
 def untranslated(zh_strings):
     """自检用：列出还没英文的原文（英文模式下会露出中文的那些）"""
     return [s for s in zh_strings if s not in EN]
+
+# ---------- 2.3.1 新增（日期下拉、非官方说明、标题改名） ----------
+_EN_231 = {
+    '不限':
+        'Any',
+    '今天':
+        'Today',
+    '非官方工具':
+        'Not an official tool',
+    '本软件由个人开发，与抖音、喜马拉雅及其运营方没有隶属、合作或授权关系。名字里出现平台名称，只是说明能处理哪个平台的内容，不带官方色彩，也没有得到平台的认可或推荐。':
+        "This is a tool built by one person. It has no affiliation, partnership or authorisation from Douyin, Ximalaya or their operators. The platform names appear only to say which platform's content it can handle — they carry no official status, and imply no endorsement by the platform.",
+    '把平台上公开可访问的内容，在你自己的电脑上存一份。':
+        'Saves content that is publicly reachable on the platform onto your own computer.',
+    '不提供内容':
+        'No content is provided',
+    '软件本身不提供、不托管、不分发任何音视频；下下来的东西只在你自己的硬盘上。':
+        'The software itself does not supply, host or distribute any audio or video; what it downloads stays on your own disk.',
+    '只读专辑自己的公开 RSS，不登录、不模拟客户端、不碰会员和付费内容。':
+        "It only reads the album's own public RSS: no login, no client imitation, and nothing member-only or paid.",
+    '起始日期看不懂。可以写 2026、2026-12、2026-12-13、2026-12-13 17:05，或者留空表示不限':
+        "The start date doesn't parse. You can write 2026, 2026-12, 2026-12-13 or 2026-12-13 17:05 — or leave it empty for no limit.",
+    '结束日期看不懂。可以写 2026、2026-12、2026-12-13、2026-12-13 17:05，或者留空表示不限':
+        "The end date doesn't parse. You can write 2026, 2026-12, 2026-12-13 or 2026-12-13 17:05 — or leave it empty for no limit.",
+    '音频这边日期留空就是全部；要限范围可以点 ▾ 下拉选，也能手填':
+        'For audio, empty dates mean everything; click ▾ to pick a range, or type it in.',
+    '结果：%s（留空＝不限）':
+        'Result: %s (empty = any)',
+    '非官方工具 · 由个人开发，与抖音、喜马拉雅及其运营方没有隶属、合作或授权关系；名字里的平台名只说明能处理哪家的内容。':
+        'Not an official tool — built by one person, with no affiliation, partnership or authorisation from Douyin, Ximalaya or their operators. The platform names only say whose content it can handle.',
+    '可下拉选，也可手填；留空不限':
+        'Pick from the list or type it in; empty = no limit',
+}
+EN.update(_EN_231)
+
+# ---------- 2.3.1 第二批（按名称搜、列表带主播与集数） ----------
+_EN_232 = {
+    '✗ 会员 / 没开 RSS  ': '✗ paid / no public RSS  ',
+    '✓ 是能下的；✗ 是会员或没开 RSS，加进来也读不到。ID 用来分辨同名专辑': '✓ means downloadable; ✗ means paid or no public RSS, which cannot be fetched. The ID tells same-named albums apart.',
+    '%d 集  ': '%d episodes  ',
+    '会员  ': 'paid  ',
+    '「%s」里没有专辑 ID。只知道名字的话，点右边的「搜名称」，出候选后挑一个就行': '"%s" has no album ID. If you only know the name, hit "Search" on the right and pick from the results.',
+    '搜「%s」的结果': 'Results for "%s"',
+    '集数未知': 'episode count unknown',
+    ' · 会员': ' · paid',
+    '正在搜「%s」…': 'Searching "%s"...',
+    '按名称搜「%s」…': 'Searching by name "%s"...',
+    '搜索失败': 'Search failed',
+    '搜到 %d 个候选，挑一个添加': '%d matches found - pick one to add',
+    '添加选中的': 'Add selected',
+    '全部添加': 'Add all',
+    '没搜到「%s」。换个更完整的专辑名，或直接粘专辑链接 / ID。': 'Nothing found for "%s". Try a fuller album name, or paste the album link / ID directly.',
+    '选一个要添加的专辑（双击也能加）': 'Pick an album to add (double-click works too)',
+    '标题后面的数字是集数；后面那串是专辑 ID，同一个名字就靠它对': 'The number after the title is the episode count; the trailing string is the album ID, which is what tells same-named albums apart.',
+    '日期范围内 %d 集，开始下载': '%d episodes inside the date range - starting download',
+    '《%s》：共 %d 集（%s）': '%s: %d episodes (%s)',
+    '有 %d 集读不到发布日期，已跳过': '%d episodes have no publish date - skipped',
+    '没有需要下载的：日期范围外 %d 集、下过 %d 集': 'Nothing to download: %d outside the date range, %d already downloaded',
+}
+EN.update(_EN_232)
+
+_EN_231B = {
+    '搜名称':
+        'Search',
+    '先在上面填专辑名称（比如：红楼梦），再点「搜名称」':
+        'Type an album name above (e.g. 红楼梦), then click Search.',
+    '在浏览器里挑专辑':
+        'Pick the album in your browser',
+    '已在浏览器里搜「%s」。挑好专辑后，把它的链接粘回上面，再点 添加。':
+        'Searched “%s” in your browser. Pick the album there, paste its link back into the box above, then click Add.',
+    '打不开浏览器，请手动访问：%s':
+        "Couldn't open a browser — please visit: %s",
+    '已加入：《%s》%s %d 集':
+        'Added: “%s”%s — %d episodes',
+    '%d 集':
+        '%d episodes',
+    '多个专辑可以用逗号或换行隔开，一次全加进来；只认免费播客，会员 / 付费专辑抓不到；只知道名字就点「搜名称」，双击列表里的专辑能打开网页核对':
+        'Separate several albums with commas or new lines to add them all at once; only free podcasts work (member-only or paid albums have no feed). If you only know the name, click Search; double-click an album in the list to check its page.',
+    '「%s」里没有专辑 ID。只知道名字的话，点右边的「搜名称」，在浏览器里挑好再把链接粘回来':
+        'No album ID in “%s”. If you only have the name, click Search on the right, pick the album there, then paste the link back.',
+}
+EN.update(_EN_231B)
+
+# ---------- 2.3.1 第三批（年月日时分、英文提示压短） ----------
+_EN_231C = {
+    '年':
+        'Year',
+    '月':
+        'Month',
+    '日':
+        'Day',
+    '时':
+        'Hour',
+    '分':
+        'Min',
+    '共 %d 集':
+        '%d episodes',
+    '多个专辑可以用逗号或换行隔开，一次全加进来；只认免费播客，会员 / 付费专辑抓不到；只知道名字就点「搜名称」，双击列表里的专辑能打开网页核对':
+        'Commas or new lines separate several albums · free podcasts only · know just a name? Click Search',
+}
+EN.update(_EN_231C)
