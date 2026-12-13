@@ -64,15 +64,19 @@ def default_download_dir():
 
 
 class Job:
-    __slots__ = ("url", "path", "aid", "label", "last", "uid")
+    __slots__ = ("url", "path", "aid", "label", "last", "uid", "urls")
 
-    def __init__(self, url, path, aid, label, last=False, uid=""):
+    def __init__(self, url, path, aid, label, last=False, uid="", urls=None):
         self.url = url
         self.path = path
         self.aid = aid
         self.label = label
         self.last = last
         self.uid = uid
+        # 同一个文件的其它镜像地址。B 站同一档位会给好几条 upos 镜像，
+        # 实测快慢差 20 倍以上（mirrorhw 0.2 MB/s vs mirrorhwb 7.6 MB/s），
+        # 下之前各探一小段挑最快的。见 probe_best。
+        self.urls = list(urls or [])
 
 
 def _unique_path(path):
@@ -135,6 +139,16 @@ def _size(p):
         return 0
 
 
+def _mb(n):
+    """字节数说成人话：350 MB 比 351602688 好读"""
+    n = float(n or 0)
+    if n >= 1073741824:
+        return "%.2f GB" % (n / 1073741824.0)
+    if n >= 1048576:
+        return "%.1f MB" % (n / 1048576.0)
+    return "%.0f KB" % (n / 1024.0)
+
+
 def _rm(p):
     try:
         if os.path.exists(p):
@@ -143,11 +157,73 @@ def _rm(p):
         pass
 
 
-def _pull(url, tmp, have, timeout, stop_flag, referer=REFERER):
+def probe_best(urls, referer=REFERER, chunk=262144, timeout=8, stop_flag=None,
+               max_probe=6, log=None):
+    """各镜像并发拉一小段，按实测速度从快到慢排好序
+
+    为什么不按域名猜：B 站同一档位给的几条候选常常只有主机后缀差一个字母
+    （upos-sz-mirrorhw / upos-sz-mirrorhwb），实测 0.2 MB/s 与 7.6 MB/s，
+    同一个 350 MB 的文件就是 30 分钟和 46 秒的区别。只能真拉一下才知道。
+    """
+    cands = [u for u in urls if u]
+    if len(cands) < 2:
+        return cands
+    head, tail = cands[:max_probe], cands[max_probe:]
+    res = [None] * len(head)
+
+    def one(i, u):
+        t0 = time.time()
+        n = 0
+        try:
+            req = urllib.request.Request(u, headers={
+                "User-Agent": UA, "Referer": referer or REFERER,
+                "Accept": "*/*", "Range": "bytes=0-%d" % (chunk - 1)})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                while n < chunk:
+                    if stop_flag is not None and stop_flag.is_set():
+                        break
+                    c = r.read(65536)
+                    if not c:
+                        break
+                    n += len(c)
+        except Exception:
+            res[i] = (u, -1.0)
+            return
+        dt = max(time.time() - t0, 0.001)
+        res[i] = (u, n / dt / 1048576.0)
+
+    ths = [threading.Thread(target=one, args=(i, u), daemon=True)
+           for i, u in enumerate(head)]
+    for t in ths:
+        t.start()
+    for t in ths:
+        t.join(timeout + 3)
+
+    ranked = []
+    for item in res:
+        if item is None:                       # 线程没回来，当兜底候选
+            continue
+        ranked.append(item)
+    ranked.sort(key=lambda x: x[1], reverse=True)
+    if log and ranked:
+        try:
+            log("  · 镜像实测：" + " / ".join(
+                "%s %.1f MB/s" % (u.split("/")[2].split(".")[0], s)
+                if s >= 0 else "%s 不通" % u.split("/")[2].split(".")[0]
+                for u, s in ranked[:3]))
+        except Exception:
+            pass
+    return [u for u, _ in ranked] + tail
+
+
+def _pull(url, tmp, have, timeout, stop_flag, referer=REFERER, progress=None,
+          min_kbps=0, grace=6.0):
     """真正拉一次数据，返回 (已写入字节数, 期望总字节数)
 
     have > 0 时带 Range 头续传；服务端回 200 说明不认 Range，只能从头写。
     referer 由调用方给：抖音要带，喜马拉雅的 CDN 不带也能下。
+    min_kbps > 0 时开「慢速跳车」：grace 秒后还没到 min_kbps 就抛错，
+    让 calller 换下一条镜像（并发探测只拉 256 KB，偶尔会看走眼）。
     """
     headers = {
         "User-Agent": UA,
@@ -158,6 +234,7 @@ def _pull(url, tmp, have, timeout, stop_flag, referer=REFERER):
     if have > 0:
         headers["Range"] = "bytes=%d-" % have
     req = urllib.request.Request(url, headers=headers)
+    t0 = time.time()
     with urllib.request.urlopen(req, timeout=timeout) as r:
         code = getattr(r, "status", 200) or 200
         clen = int(r.headers.get("Content-Length") or 0)
@@ -168,6 +245,8 @@ def _pull(url, tmp, have, timeout, stop_flag, referer=REFERER):
             mode, got = "ab", have
         else:
             total, mode, got = clen, "wb", 0
+        base_got = got
+        tick, tick_got = t0, got
         with open(tmp, mode) as f:
             while True:
                 if stop_flag and stop_flag.is_set():
@@ -177,10 +256,31 @@ def _pull(url, tmp, have, timeout, stop_flag, referer=REFERER):
                     break
                 f.write(chunk)
                 got += len(chunk)
+                now = time.time()
+                if now - tick >= 0.4:
+                    span = max(now - tick, 0.001)
+                    sp = (got - tick_got) / span / 1048576.0
+                    tick, tick_got = now, got
+                    if progress:
+                        try:
+                            progress(got, total, sp)
+                        except Exception:
+                            pass
+                    if min_kbps and now - t0 >= grace:
+                        add = got - base_got
+                        if add < min_kbps * 1024.0 * (now - t0):
+                            raise RuntimeError("这条镜像太慢（%.0f KB/s），换下一条"
+                                               % (add / (now - t0) / 1024.0))
+    if progress:
+        try:
+            progress(got, total, 0.0)
+        except Exception:
+            pass
     return got, total
 
 
-def download_one(url, path, retries=4, timeout=30, stop_flag=None, referer=REFERER):
+def download_one(url, path, retries=4, timeout=30, stop_flag=None, referer=REFERER,
+                 urls=None, progress=None):
     """下载单个文件，支持断点续传
 
     与旧版的区别：
@@ -188,10 +288,43 @@ def download_one(url, path, retries=4, timeout=30, stop_flag=None, referer=REFER
       2. 长度严格比对，不再「到 90% 就算完」—— 差一个字节都重下
       3. 空文件 / 错误页（< 1KB）直接判失败，不写进已下载记录
       4. 网络类失败保留 .part，内容类失败清掉 .part
+      5. urls 给多条镜像时先测速排序，慢的自动跳车换下一条
+      6. progress(got, total, MB/s) 每 0.4 秒回一次，界面才有真实进度
     """
     os.makedirs(os.path.dirname(path), exist_ok=True)
     path = _unique_path(path)
     tmp = path + ".part"
+
+    cands = [u for u in (urls or []) if u]
+    if url and url not in cands:
+        cands.insert(0, url)
+    if not cands:
+        cands = [url]
+    if len(cands) > 1:
+        cands = probe_best(cands, referer=referer, stop_flag=stop_flag)
+
+    last_err = ""
+    for i, u in enumerate(cands):
+        if stop_flag and stop_flag.is_set():
+            raise RuntimeError("已取消")
+        # 后面还有镜像可试时，这条太慢就直接换（探测只拉 256 KB，偶尔看走眼）
+        min_kbps = 300 if i < len(cands) - 1 else 0
+        try:
+            return _download_from(u, path, tmp, retries, timeout, stop_flag,
+                                  referer, progress, min_kbps)
+        except Exception as e:
+            last_err = str(e) or e.__class__.__name__
+            if "已取消" in last_err:
+                raise RuntimeError("已取消")
+
+    if _size(tmp):
+        last_err += "（已保留 %d 字节，下次接着下）" % _size(tmp)
+    raise RuntimeError(last_err or "下载失败")
+
+
+def _download_from(url, path, tmp, retries, timeout, stop_flag, referer,
+                   progress=None, min_kbps=0):
+    """对一条地址下到底（含 retries 次重试）；失败抛异常，交给外层换镜像"""
     last_err = ""
     keep = True
 
@@ -202,7 +335,8 @@ def download_one(url, path, retries=4, timeout=30, stop_flag=None, referer=REFER
         have = _size(tmp)
         keep = True                     # 失败时是否留着 .part 下次续
         try:
-            size, total = _pull(url, tmp, have, timeout, stop_flag, referer)
+            size, total = _pull(url, tmp, have, timeout, stop_flag, referer,
+                                progress=progress, min_kbps=min_kbps)
             if total and size < total:
                 keep = False            # 长度对不上，文件多半是坏的，删了重下
                 raise RuntimeError("下载不完整 %d/%d" % (size, total))
@@ -226,6 +360,8 @@ def download_one(url, path, retries=4, timeout=30, stop_flag=None, referer=REFER
 
             if "已取消" in last_err:
                 raise RuntimeError("已取消")
+            if "太慢" in last_err:
+                raise RuntimeError(last_err)    # 保留 .part，换镜像续传
             if not keep:
                 _rm(tmp)
             if attempt < retries - 1:
@@ -358,6 +494,35 @@ class Downloader:
         self.done = 0
         self.fail = 0
         self.failed_jobs = []
+        # 字节级进度：一个 350 MB 的整段视频，光靠「完成数」看着就像没动
+        self._bytes = {}            # seq -> [已下, 总长, 速度MB/s]
+        self._blk = threading.Lock()
+        self._last_push = 0.0
+        self._marks = {}            # seq -> 上次打日志的百分比
+
+    def _report(self, seq, label, got, total, speed):
+        now = time.time()
+        with self._blk:
+            self._bytes[seq] = [got, total, speed]
+            if now - self._last_push < 0.4:
+                return
+            self._last_push = now
+            bd = sum(v[0] for v in self._bytes.values())
+            bt = sum(v[1] for v in self._bytes.values())
+            sp = sum(v[2] for v in self._bytes.values())
+        # 每跨 10% 在日志里留一行 —— 队列拉满时也能看出真在走
+        pct = int(got * 100 / total) if total else 0
+        mark = self._marks.get(seq, -1)
+        if pct >= mark + 10 and pct < 100:
+            self._marks[seq] = pct
+            try:
+                self.log("  %s %d%%  %s / %s  %.1f MB/s" % (
+                    label[:22], pct, _mb(got), _mb(total), speed))
+            except Exception:
+                pass
+        self.on_progress(done=self.done, fail=self.fail, total=self.total,
+                         seq=seq, label=label, bytes_done=bd,
+                         bytes_total=bt, speed=sp)
 
     def run(self, jobs):
         self.stop_flag.clear()
@@ -365,6 +530,10 @@ class Downloader:
         self.done = 0
         self.fail = 0
         self.failed_jobs = []
+        with self._blk:
+            self._bytes = {}
+            self._marks = {}
+            self._last_push = 0.0
         idx = [0]
         lock = threading.Lock()
 
@@ -378,7 +547,10 @@ class Downloader:
                     seq = idx[0]
                 try:
                     p = download_one(job.url, job.path, stop_flag=self.stop_flag,
-                                     referer=self.referer)
+                                     referer=self.referer,
+                                     urls=getattr(job, "urls", None),
+                                     progress=lambda got, total, sp, _s=seq, _l=job.label:
+                                     self._report(_s, _l, got, total, sp))
                     with lock:
                         self.done += 1
                     self.on_item_done(job, p)
@@ -391,6 +563,8 @@ class Downloader:
                         self.on_fail(job, str(e))
                     except Exception:
                         pass
+                with self._blk:
+                    self._bytes.pop(seq, None)
                 self.on_progress(done=self.done, fail=self.fail, total=self.total,
                                  seq=seq, label=job.label)
                 # 主动降速：每个文件之间停一下，别把抖音 CDN 惹毛
