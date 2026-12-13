@@ -385,7 +385,7 @@ def qh_name(q):
 def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
                date_from=None, date_to=None, skip_done=None, present=None,
                by_month=False, log=None, stop=None, max_items=0,
-               name_date=True, name_id=False):
+               name_date=True, name_id=False, subdir=None):
     """返回 (jobs, stat, base)
 
     entries 是 expand() 的产物（可能来自好几个视频 / 合集拼在一起）。
@@ -401,9 +401,13 @@ def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
       · 带编号 → `标题_307867.m4a`
     不带编号时，遇到同名（同目录已有同标题的另一条）才自动补编号，
     保证不覆盖、不漏条。
+
+    subdir 显式指定「要不要给这个标题建子目录」。默认按条目数判断，
+    但合集只勾了 1 集时条目数是 1 —— 那也还是合集，文件该留在合集目录里，
+    调用方传 subdir=True 即可。
     """
     say = log or (lambda *a: None)
-    multi = len(entries) > 1
+    multi = (len(entries) > 1) if subdir is None else bool(subdir)
     base = os.path.join(download_root, "B站")
     if multi:
         base = os.path.join(base, clean(title or "B站", 40))
