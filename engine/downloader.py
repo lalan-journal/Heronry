@@ -114,6 +114,10 @@ def _fix_ext(path):
     cur = ext.lower().lstrip(".")
     if cur == real or (real == "jpg" and cur == "jpeg"):
         return path
+    # m4a 和 mp4 是一个容器（ftyp），按文件头只能认出 mp4。
+    # 喜马拉雅给的是 .m4a 音频，别把它改名成 .mp4，否则播放器会当视频打开。
+    if real == "mp4" and cur in ("m4a", "m4v", "mov"):
+        return path
     newp = base + "." + real
     if os.path.exists(newp):
         newp = _unique_path(newp)
@@ -139,14 +143,15 @@ def _rm(p):
         pass
 
 
-def _pull(url, tmp, have, timeout, stop_flag):
+def _pull(url, tmp, have, timeout, stop_flag, referer=REFERER):
     """真正拉一次数据，返回 (已写入字节数, 期望总字节数)
 
     have > 0 时带 Range 头续传；服务端回 200 说明不认 Range，只能从头写。
+    referer 由调用方给：抖音要带，喜马拉雅的 CDN 不带也能下。
     """
     headers = {
         "User-Agent": UA,
-        "Referer": REFERER,
+        "Referer": referer or REFERER,
         "Accept": "*/*",
         "Accept-Language": "zh-CN,zh;q=0.9",
     }
@@ -175,7 +180,7 @@ def _pull(url, tmp, have, timeout, stop_flag):
     return got, total
 
 
-def download_one(url, path, retries=4, timeout=30, stop_flag=None):
+def download_one(url, path, retries=4, timeout=30, stop_flag=None, referer=REFERER):
     """下载单个文件，支持断点续传
 
     与旧版的区别：
@@ -197,7 +202,7 @@ def download_one(url, path, retries=4, timeout=30, stop_flag=None):
         have = _size(tmp)
         keep = True                     # 失败时是否留着 .part 下次续
         try:
-            size, total = _pull(url, tmp, have, timeout, stop_flag)
+            size, total = _pull(url, tmp, have, timeout, stop_flag, referer)
             if total and size < total:
                 keep = False            # 长度对不上，文件多半是坏的，删了重下
                 raise RuntimeError("下载不完整 %d/%d" % (size, total))
@@ -319,9 +324,10 @@ def build_jobs(items, download_root, nick, uid, types="all", skip_done=None,
 
 class Downloader:
     def __init__(self, concurrency=2, interval=0.8, on_progress=None,
-                 on_item_done=None, log=print, on_fail=None):
+                 on_item_done=None, log=print, on_fail=None, referer=REFERER):
         self.n = max(1, int(concurrency))
         self.interval = float(interval)
+        self.referer = referer
         self.on_progress = on_progress or (lambda **kw: None)
         self.on_item_done = on_item_done or (lambda job, path: None)
         self.on_fail = on_fail or (lambda job, err: None)
@@ -352,7 +358,8 @@ class Downloader:
                     idx[0] += 1
                     seq = idx[0]
                 try:
-                    p = download_one(job.url, job.path, stop_flag=self.stop_flag)
+                    p = download_one(job.url, job.path, stop_flag=self.stop_flag,
+                                     referer=self.referer)
                     with lock:
                         self.done += 1
                     self.on_item_done(job, p)
