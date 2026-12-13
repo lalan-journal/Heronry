@@ -178,6 +178,36 @@ class History:
         for k, _r in rows[:len(items) - MAX_ITEMS]:
             items.pop(k, None)
 
+    def retarget(self, old_path, new_path, size=None):
+        """转成 MP3 之后文件换了名字：把这条记录的路径改到新文件上
+
+        不改的话，历史里那条会亮着「已丢失」—— 明明是刚转好的文件。
+        只动路径（顺带大小），标题、页面地址、完成时间都留着。
+        """
+        old = (old_path or "").strip().lower()
+        new = (new_path or "").strip()
+        if not old or not new:
+            return ""
+        with self._lock:
+            key = self._by_path.get(old)
+            if not key:
+                return ""
+            rec = (self.data.get("items") or {}).get(key)
+            if not isinstance(rec, dict):
+                return ""
+            rec["path"] = new
+            if size:
+                try:
+                    rec["size"] = int(size)
+                except Exception:
+                    pass
+            if self._by_path.get(old) == key:
+                self._by_path.pop(old, None)
+            self._by_path[new.lower()] = key
+            self._dirty += 1
+        self.save()
+        return key
+
     def remove(self, key):
         with self._lock:
             r = (self.data.get("items") or {}).pop(key, None)
