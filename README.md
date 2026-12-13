@@ -1,18 +1,22 @@
 # Heronry
 
-把 Douyin 账号主页上的公开作品、喜马拉雅免费播客专辑里的音频，按日期存到本地。
+把 Douyin 账号主页上的公开作品、哔哩哔哩的公开视频（或只取其中的音频）、
+喜马拉雅免费播客专辑里的音频，按日期存到本地。
 
-> 窗口标题是「抖音 · 喜马拉雅 下载器」。本软件由个人开发，与抖音、喜马拉雅
-> 及其运营方没有隶属、合作或授权关系；名字里出现平台名，只是说明能处理哪家的
-> 内容，不带官方色彩，也没有得到平台的认可或推荐。
+> 窗口标题是「抖音 · B站 · 喜马拉雅 下载器」。本软件由个人开发，与抖音、
+> 哔哩哔哩、喜马拉雅及其运营方没有隶属、合作或授权关系；名字里出现平台名，
+> 只是说明能处理哪家的内容，不带官方色彩，也没有得到平台的认可或推荐。
 
-Windows 桌面工具。顶部两个按钮切内容源：
+Windows 桌面工具。顶部三个按钮切内容源：
 
 - **抖音 · 视频 / 图文** —— 输入主页链接、分享文案，或者直接打 Douyin 号 / 昵称，
   程序自己去找人、翻作品、按日期范围下载
 - **喜马拉雅 · 播客音频** —— 贴专辑链接或专辑 ID，程序读专辑自己的公开 RSS，
   把音频原样存成 M4A。只知道名字也行：打名字点「搜名称」，程序直接列出候选
   （带集数和 ID，标 ✓ 能下 / ✗ 会员），挑一个就加进来，不开浏览器也不弹验证码
+- **B站 · 视频 / 音频** —— 贴视频链接 / BV 号 / av 号 / b23.tv 短链，自动认出是
+  单个、多 P 还是合集；只要声音就存 M4A（64K / 132K / 192K 三档），要画面就存
+  720P 整段 mp4（自带音轨）。不登录，不碰付费与充电专属
 
 下过的记着，重复跑不会重下。不自带任何账号，不带任何数据，不用注册。
 
@@ -32,6 +36,8 @@ Windows 桌面工具。顶部两个按钮切内容源：
 - 喜马拉雅：专辑里有几集就下几集，不分类别；也可以只挑一段日期，
   日志会先打出这本专辑的日期跨度（`2023-12-11 ~ 2026-08-09`），
   填了个没有更新的月份时，一眼就知道是空的而不是没生效
+- B站：一个视频、一个多 P 稿件、一整章合集都能加；音频三档、视频两档任选，
+  都不转码、不用 ffmpeg，也不往软件里塞任何解码器
 - 作品多的号可以按月份分文件夹
 - 每天下过什么、下到哪个目录，记在「账号库」里，下次从库里挑就行
 - 失败的条目单独排队，隔天点「重试失败项」接着下，不用从头再来
@@ -54,6 +60,13 @@ Windows 桌面工具。顶部两个按钮切内容源：
 不碰任何付费墙。会员专辑和付费专辑服务端直接返回空，程序连一集都拿不到——
 这是接口层面的事实，不是靠程序自己判断。
 
+**B站**：只调 `api.bilibili.com` 的公开接口读视频信息（`x/web-interface/view`）
+和取文件地址（`x/player/playurl`），不登录、不带 cookie、不模拟客户端。
+音频三档是 B 站自己就存好的三条 AAC 流（30216 / 30232 / 30280），挑一条直接下；
+720P 走它自己的 durl 通道，给的就是整段 mp4、自带音轨。两档都不需要 ffmpeg。
+取地址时优先挑 `upos` 官方镜像：B 站返回的主地址常指向 PCDN 边缘节点，
+实测只有 35 KB/s，换成 upos 后 4～8 MB/s。
+
 音频不转码：喜马拉雅给的是 M4A（AAC），原样落盘，手机、电脑、剪辑软件、
 车机都能直接放。
 
@@ -64,13 +77,15 @@ Windows 桌面工具。顶部两个按钮切内容源：
 - **抖音源平时不联网**，不经过任何服务器，不上传任何数据
 - **喜马拉雅源要联网**：连 `ximalaya.com` 读专辑的公开 RSS，连 `xmcdn.com`
   取音频文件本身。两处都只读，不带账号、不带标识、不上传任何内容
-- 两种情况都一样：唯一一次主动去 `api.github.com` 的请求是「检查更新」，
+- **B站源也要联网**：连 `api.bilibili.com` 读视频信息、连 `bilivideo.com`
+  取文件本身。两处都只读，不带账号、不带 cookie、不上传任何内容
+- 三种情况都一样：唯一一次主动去 `api.github.com` 的请求是「检查更新」，
   请求头只带软件名和版本号
 
 ## 跑它需要
 
 - Windows 10 / 11
-- Microsoft Edge（Win10 以后系统自带）—— 只有抖音源需要，喜马拉雅不用浏览器
+- Microsoft Edge（Win10 以后系统自带）—— 只有抖音源需要，喜马拉雅和 B站都不用浏览器
 
 ## 从源码跑
 
@@ -97,6 +112,30 @@ Heronry.exe --selfcheck
 这类打包漏模块的问题。
 
 ## 版本记录
+
+**2.4.0** · 2026-12-13
+
+- 新增第三个内容源：**B站**。贴链接 / BV 号 / av 号 / b23.tv 短链都认，自动认出
+  是**单个**、**多 P** 还是**合集**；合集里每一集按它自己的发布日算，日期范围照旧能用
+- **只存音频**（默认）：64K / 132K / 192K 三档任选，存 `.m4a`。这三档不是转出来的——
+  B 站自己就存了三条 AAC 流（30216 / 30232 / 30280），挑一条直接下，不重新编码，
+  所以不掉音质，也不用往软件里塞 ffmpeg
+- **存视频**：720P 走它自己的 durl 通道，给的就是整段 mp4、自带音轨，双击就能播；
+  360P 更小。两档都不需要合并。1080P 以上要登录、音视频还分两条流得另用 ffmpeg，
+  这一版没做，所以按钮也不摆——不给你一个点了没反应的档位
+- 修了个看不见但很难受的问题：B 站返回的主地址常指向 PCDN 边缘节点（`*.mountaintoys.cn`
+  这类），对这类工具实测只有 **35 KB/s**；改用它自己的 `upos` 官方镜像后
+  **4～8 MB/s**，同一个文件从 54 秒变成 2 秒
+- 明确不碰：**UP 主整号批量**（`x/space/wbi/arc/search` 签名算对了照样返 -352 风控，
+  免登录过不去）、**1080P 以上**、**番剧影视**、**直播**、**付费与充电专属**。
+  付费内容能识别出来直接跳过，日志里写明是哪一条
+- 标题改成 **「抖音 · B站 · 喜马拉雅 下载器」**，关于页与免责声明同步写了三家的口径；
+  关于页的联网说明按源分开写：B站源连 `api.bilibili.com` 读信息、连 `bilivideo.com` 取文件
+- 实测：B 站链路 64 项（认输入 / 短链 / 多 P 与合集展开 / 三档音频 / 两档视频 /
+  组装任务 / 日期过滤 / 去重 / 真下载完整性 / 三源界面切换）全过；端到端点「添加」
+  →「全部下载」，盘上落出完整 1.16 MB 的 `.m4a`；既有回归（日期 / 喜马拉雅 / 抖音 /
+  滚动 / 弹窗 / 选择窗 / 主题 / 关于 / 免责）全过；中英词条 524 条 0 缺失；
+  公开版 12.4 MB
 
 **2.3.2** · 2026-12-13
 
@@ -242,10 +281,11 @@ Heronry.exe --selfcheck
 
 # Heronry (English)
 
-A Windows desktop tool that archives public posts from Douyin profiles and audio
-from free Ximalaya podcast albums, filtered by date range, into local folders.
+A Windows desktop tool that archives public posts from Douyin profiles, public
+Bilibili videos (or just their audio) and audio from free Ximalaya podcast albums,
+filtered by date range, into local folders.
 
-Two sources, switched by the two buttons at the top of the window:
+Three sources, switched by the buttons at the top of the window:
 
 - **Douyin · video / photo posts** — opens Douyin's web version in a dedicated
   Microsoft Edge profile and lets you sign in yourself; it reads what the page
@@ -254,6 +294,11 @@ Two sources, switched by the two buttons at the top of the window:
   (`https://www.ximalaya.com/album/<album-id>.xml`), with no login, no cookie and
   no paywall. Member and paid albums return nothing from the server, so there is
   nothing to reach in the first place
+- **Bilibili · video / audio** — paste a video link, a BV id, an av id or a
+  b23.tv short link and it works out whether that is a single video, a
+  multi-part upload or a whole collection. Keep the sound only as M4A
+  (64K / 132K / 192K) or keep the picture as a single 720P mp4 with its
+  audio track. No sign-in, and paid or membership-only items are skipped
 - Audio is saved exactly as served: M4A (AAC), no transcoding
 
 The interface is bilingual (Chinese / English) and comes in a dark or a light
@@ -261,9 +306,11 @@ palette — both switched from the two buttons at the top right corner, without
 restarting, and both remembered in `settings.json` next to the exe. There is no
 menu bar: every entry point is a visible button.
 
-**Network:** the Douyin source runs entirely offline. The Ximalaya source does go
-online — it reads the album RSS from `ximalaya.com` and fetches the audio from
-`xmcdn.com`, both read-only, carrying no account and nothing of yours. In either
+**Network:** the Douyin source runs entirely offline. The Bilibili source goes
+online — it reads video info from `api.bilibili.com` and fetches the file from
+`bilivideo.com`, read-only, with no account, no cookie and nothing uploaded.
+The Ximalaya source does go online — it reads the album RSS from `ximalaya.com`
+and fetches the audio from `xmcdn.com`, both read-only, carrying no account and nothing of yours. In every
 case the only request to `api.github.com` is *Check for updates*, carrying the
 app name and version only.
 
