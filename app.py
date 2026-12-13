@@ -1259,9 +1259,13 @@ class HistoryWindow(tk.Toplevel):
         tk.Label(r2, text=tr("类型"), bg=PANEL, fg=MUTED,
                  font=FONT_S).pack(side="right", padx=(12, 0))
 
-        tk.Label(wrap, text=tr("下载成功时自动记一笔；双击一行打开文件，"
-                               "按 Delete 只删这条记录、不动磁盘上的文件"),
-                 bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", padx=12, pady=(5, 6))
+        # 空账本时这行字会改成引导语 —— 第一次打开就是空表，得说清楚下一步点哪儿
+        self._hint = tk.Label(wrap, text="", bg=PANEL, fg=DIM, font=FONT_S, anchor="w")
+        self._hint.pack(fill="x", padx=12, pady=(5, 6))
+        self._hint_full = tr("下载成功时自动记一笔；双击一行打开文件，"
+                             "按 Delete 只删这条记录、不动磁盘上的文件")
+        self._hint_empty = tr("还没有记录。下一条下载成功就会自动进来；"
+                              "这一版之前下过的，点右下角「扫描补录」，按文件名补回来")
 
         # ---- 表格：明细 / 按专辑 两棵树，切的时候换 ----
         self.box_detail = tk.Frame(wrap, bg=PANEL2, highlightthickness=1,
@@ -1416,12 +1420,20 @@ class HistoryWindow(tk.Toplevel):
         else:
             self._fill_detail(shown)
         size = sum(int(r.get("size") or 0) for _k, r in shown)
-        txt = tr("共 %d 条 · %s") % (total, _mb(size))
+        # 一条都没有时别写「0 KB」，那句话看着像文件是空的
+        txt = (tr("共 %d 条 · %s") % (total, _mb(size))) if size else (tr("共 %d 条") % total)
         if total > len(shown):
             txt += tr("　（只显示最近 %d 条）") % len(shown)
         if self.missing:
             txt += tr("　· %d 个文件已不在盘上") % self.missing
         self.stat.configure(text=txt)
+        try:
+            if total:
+                self._hint.configure(text=self._hint_full, fg=DIM)
+            else:
+                self._hint.configure(text=self._hint_empty, fg=CYAN)
+        except Exception:
+            pass
 
     def _missing_of(self, r):
         p = r.get("path") or ""
@@ -1573,6 +1585,21 @@ class HistoryWindow(tk.Toplevel):
         self.clipboard_append(txt)
         self.app.log(tr("已复制标题：%s") % (txt[:40] + ("…" if len(txt) > 40 else "")))
 
+    def copy_link(self):
+        """复制原页面地址不清空账本、也不重下 —— 只是把地址给用户，
+        粘进添加框就能重新下一条（B 站 / 喜马拉雅都认自己的页面地址）"""
+        iid, r = self._sel()
+        if not iid or r is None:
+            return
+        u = (r.get("page") or "").strip()
+        if not u:
+            messagebox.showinfo(tr("没有原页面"),
+                                tr("这条是扫描磁盘补录的，当时没记页面地址。"))
+            return
+        self.clipboard_clear()
+        self.clipboard_append(u)
+        self.app.log(tr("已复制页面地址：%s") % u)
+
     def _on_right(self, ev):
         tv = ev.widget
         row = tv.identify_row(ev.y)
@@ -1589,6 +1616,8 @@ class HistoryWindow(tk.Toplevel):
             m.add_command(label=tr("打开所在目录"), command=self.open_dir)
             m.add_command(label=tr("打开原页面"), command=self.open_page)
             m.add_command(label=tr("复制标题"), command=self.copy_title)
+            # 文件丢了想重下：复制地址，粘进上面的添加框就行（B 站 / 喜马拉雅都认）
+            m.add_command(label=tr("复制页面地址"), command=self.copy_link)
             m.add_separator()
             m.add_command(label=tr("删除这条记录"), command=self._remove)
         try:

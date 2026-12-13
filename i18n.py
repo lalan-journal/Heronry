@@ -962,3 +962,15 @@ _EN_245 = {
     "扫描这个目录里已经下过的文件，补进历史：\n\n%s\n\n只按文件名反推（日期 + 标题），不会改动任何文件。": "Scan this folder for files already downloaded and add them to the history:\n\n%s\n\nOnly reads file names (date + title). Nothing is modified."
 }
 EN.update(_EN_245)
+
+_EN_245B = {
+    "还没有记录。下一条下载成功就会自动进来；这一版之前下过的，点右下角「扫描补录」，按文件名补回来": "Nothing recorded yet. The next finished download lands here by itself - and anything downloaded before this version can be pulled back with Scan & backfill in the bottom-right corner, reading file names only",
+    "复制页面地址": "Copy page address",
+    "已复制页面地址：%s": "Page address copied: %s"
+}
+EN.update(_EN_245B)
+
+_EN_245C = {
+    "共 %d 条": "%d records"
+}
+EN.update(_EN_245C)
