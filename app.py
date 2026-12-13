@@ -34,7 +34,7 @@ from engine.codec import Transcoder
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.5.0"
+VERSION = "2.6.0"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
@@ -42,6 +42,16 @@ REPO_URL = "https://github.com/" + REPO
 SITE_URL = "https://podcatcher962.github.io/"
 API_LATEST = "https://api.github.com/repos/%s/releases/latest" % REPO
 RELEASES_URL = REPO_URL + "/releases/latest"
+
+# 下载格式：orig = 原样保存；"128"/"192"/"320" = 下完转成 MP3。元组顺序就是下拉顺序
+FORMATS = ("orig", "128", "192", "320")
+
+
+def _fmt_label(fmt):
+    """下拉里那一行字 —— 码率直接写在上面，不用点开才知道"""
+    if fmt not in FORMATS or fmt == "orig":
+        return tr("原样保存（不转码）")
+    return tr("MP3 %dK") % int(fmt)
 
 # 只放行这两个账号名下的地址，别的一律不打开
 ALLOW_PREFIX = ("https://github.com/lalan-journal",
@@ -1749,11 +1759,11 @@ class HistoryWindow(tk.Toplevel):
 
 
 class CodecWindow(tk.Toplevel):
-    """转成 MP3 的组件说明：缺什么、从哪儿拿、放哪儿、怎么算放好了
+    """转码组件：内置在 exe 里，第一次转码时自己解出来
 
-    为什么不做成一个 messagebox：用户得照着做三步（下包 → 解压 → 放进 codec），
-    而且放完要能回来点「重新检测」。一个窗口比一串弹窗好用，也不会挡住主窗。
-    这里不替用户下任何东西，只把发布页打开 —— 联网口径和「检查更新」一样。
+    做成窗口而不是弹窗，因为这里要说清三件事：现在什么状态、解到哪儿去了、
+    解不出来的时候怎么手动补一个。「重新检测」放这儿 —— 放完文件能自己验。
+    这里不替用户下任何东西，只把发布页打开（跟「检查更新」一个口径）。
     """
 
     def __init__(self, app):
@@ -1773,36 +1783,33 @@ class CodecWindow(tk.Toplevel):
         body = tk.Frame(wrap, bg=PANEL)
         body.pack(fill="both", expand=True, padx=16, pady=(14, 12))
 
-        tk.Label(body, text=tr("转成 MP3 要多一个组件"), bg=PANEL, fg=CYAN,
+        tk.Label(body, text=tr("转码组件是内置的"), bg=PANEL, fg=CYAN,
                  font=FONT_T, anchor="w").pack(fill="x")
-        tk.Label(body, text=tr("主程序 12 MB，没带转码器。要用这个功能，"
-                              "另外下一个组件包就行 —— 不装也不影响其它任何功能。"),
+        tk.Label(body, text=tr("这个软件自带 ffmpeg（约 100 MB），第一次转码时自动解到"
+                              "下面这个目录，只做一次；之后完全离线也能转。"),
                  bg=PANEL, fg=FG, font=FONT, justify="left", anchor="w",
                  wraplength=540).pack(fill="x", pady=(8, 12))
 
-        for i, txt in enumerate((
-                tr("① 点「打开下载页」，在 Releases 里下 %s") % "Heronry-codec-ffmpeg.zip",
-                tr("② 解压，把 ffmpeg.exe 放进软件旁边的 codec 文件夹"),
-                tr("③ 回来点「重新检测」，再勾上上面的「下载完自动转」"))):
-            tk.Label(body, text=txt, bg=PANEL, fg=FG, font=FONT, justify="left",
-                     anchor="w", wraplength=540).pack(fill="x", pady=(0, 6))
-
-        self.where = tk.Label(body, text="", bg=PANEL, fg=DIM, font=MONO, justify="left",
-                              anchor="w", wraplength=540)
-        self.where.pack(fill="x", pady=(6, 10))
         self.state = tk.Label(body, text="", bg=PANEL, fg=MUTED, font=FONT_B,
                               anchor="w", justify="left", wraplength=540)
         self.state.pack(fill="x")
+        self.where = tk.Label(body, text="", bg=PANEL, fg=DIM, font=MONO, justify="left",
+                              anchor="w", wraplength=540)
+        self.where.pack(fill="x", pady=(6, 10))
 
-        tk.Label(body, text=tr("软件不会替你去下这个包，也不会把任何东西传出去 —— "
-                              "只是把下载页打开。"), bg=PANEL, fg=DIM, font=FONT_S,
-                 justify="left", anchor="w", wraplength=540).pack(fill="x", pady=(10, 0))
+        tk.Label(body, text=tr("要是解不出来（目录只读、被杀毒软件拦了），也可以自己下个 "
+                              "ffmpeg，把 ffmpeg.exe 放进上面这个目录，再点「重新检测」。"),
+                 bg=PANEL, fg=MUTED, font=FONT_S, justify="left", anchor="w",
+                 wraplength=540).pack(fill="x")
+        tk.Label(body, text=tr("解包只读自己这个 exe，不联网、不下载、不传任何东西。"),
+                 bg=PANEL, fg=DIM, font=FONT_S, justify="left", anchor="w",
+                 wraplength=540).pack(fill="x", pady=(8, 0))
 
         bar = tk.Frame(body, bg=PANEL)
         bar.pack(fill="x", pady=(14, 0))
-        self.app._btn(bar, tr("打开下载页"), self._open_page, "primary").pack(side="left")
+        self.app._btn(bar, tr("重新检测"), self._recheck, "primary").pack(side="left")
         self.app._btn(bar, tr("建好文件夹并打开"), self._mkdir, "normal").pack(side="left", padx=8)
-        self.app._btn(bar, tr("重新检测"), self._recheck, "normal").pack(side="left")
+        self.app._btn(bar, tr("打开下载页"), self._open_page, "ghost").pack(side="left")
         self.app._btn(bar, tr("关闭"), self.close, "ghost").pack(side="right")
 
     def _center(self):
@@ -1814,13 +1821,13 @@ class CodecWindow(tk.Toplevel):
             self.geometry("%dx%d+%d+%d" % (w, h, max(20, (sw - w) // 2),
                                            max(30, (sh - h) // 3)))
         except Exception:
-            self.geometry("620x460+200+160")
+            self.geometry("620x420+200+160")
 
     def refresh(self):
         ff = codec.find()
-        d = codec.codec_dir()
         try:
-            self.where.configure(text=tr("放好之后是这样：%s") % os.path.join(d, "ffmpeg.exe"))
+            self.where.configure(text=tr("解出来会放在：%s")
+                                 % os.path.join(codec.codec_dir(), "ffmpeg.exe"))
         except Exception:
             pass
         try:
@@ -1828,10 +1835,12 @@ class CodecWindow(tk.Toplevel):
                 v = codec.version()
                 self.state.configure(
                     fg=GREEN,
-                    text=(tr("已经找到 ffmpeg %s，可以转码了。") % v) if v
-                    else tr("已经找到 ffmpeg，可以转码了。"))
+                    text=(tr("已经好了：ffmpeg %s") % v) if v else tr("已经好了"))
+            elif codec.has_payload():
+                self.state.configure(fg=MUTED, text=tr("还没解出来 · 第一次转码时自动就位"))
             else:
-                self.state.configure(fg=MUTED, text=tr("现在还没找到 ffmpeg.exe。"))
+                self.state.configure(fg=MUTED,
+                                     text=tr("这个位置没带组件（源码运行时就是这样）"))
         except Exception:
             pass
 
@@ -2106,7 +2115,7 @@ class AboutWindow(tk.Toplevel):
              "多个账号 / 视频 / 专辑排队，没下全的会自己补一遍。"
              "喜马拉雅只读专辑自己的公开 RSS，会员和付费专辑根本没有 Feed，也就抓不到；"
              "B 站只取公开能看的部分，付费与充电专属直接跳过。"
-             "音频都原样保存成 M4A，不转码、不损失音质。"), gap=(0, 8))
+             "音频默认原样保存成 M4A；想要 MP3 就在「下载格式」里挑码率，转码在本机做。"), gap=(0, 8))
         para(tr("抖音源平时不联网。选喜马拉雅要连 www.ximalaya.com 读公开 RSS，"
              "再连 xmcdn.com 取文件；选 B 站要连 api.bilibili.com 读视频信息，"
              "再连 bilivideo.com 取文件本身。三处都只读、不登录、不上传任何内容；"
@@ -2239,23 +2248,24 @@ class App:
         self.accounts = []
         # 内容源：douyin = 视频/图文，xm = 喜马拉雅公开 RSS（音频）
         self.source = "douyin"
-        # 转成 MP3：默认不开。组件是可选的，没装也能正常用
-        self.codec_on = False
-        self.codec_kbps = 192
+        # 下载格式：默认「原样保存」。转码要花时间，替用户默认开着不礼貌 ——
+        # 想要 MP3 的人自己挑码率，不要的人一个字节都不多等。
+        self.codec_fmt = "orig"
         self.codec_keep = True
         self._codec_warned = False
         self._tc_step = -1
+        self._tc_busy = False          # 正在转：这一行归进度用，别被状态覆盖
+        self._prep_logged = False
+        self._prep_step = 0
         try:
             with open(_pref_file(), "r", encoding="utf-8") as f:
                 _pf = json.load(f) or {}
             self.source = _pf.get("source") or "douyin"
-            self.codec_on = bool(_pf.get("codec"))
-            try:
-                self.codec_kbps = int(_pf.get("kbps") or 192)
-            except Exception:
-                self.codec_kbps = 192
-            if self.codec_kbps not in (64, 128, 192, 320):
-                self.codec_kbps = 192
+            _fmt = str(_pf.get("fmt") or "")
+            if not _fmt:
+                # 2.5.0 存的是 codec(True/False) + kbps，搬过来
+                _fmt = str(_pf.get("kbps") or 192) if _pf.get("codec") else "orig"
+            self.codec_fmt = _fmt if _fmt in FORMATS else "orig"
             self.codec_keep = bool(_pf.get("keep", True))
         except Exception:
             pass
@@ -2288,7 +2298,8 @@ class App:
         self.transcoder = Transcoder(on_start=self._tc_start,
                                      on_progress=self._tc_prog,
                                      on_done=self._tc_done,
-                                     on_fail=self._tc_fail)
+                                     on_fail=self._tc_fail,
+                                     on_prep=self._tc_prep)
 
         root.title("%s v%s" % (APP_TITLE, VERSION))
         root.configure(bg=BG)
@@ -2827,7 +2838,7 @@ class App:
         row3.pack(fill="x", pady=(8, 0))
         if _xm:
             # 音频没有「视频/图文」之分，也没有点赞可抓，这一行换成格式说明
-            tk.Label(row3, text=tr("格式：M4A · 原样保存，不转码"),
+            tk.Label(row3, text=tr("格式：M4A，可选转 MP3"),
                      bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
             tk.Label(row3, text=tr("音频来自专辑自己的公开 Feed"),
                      bg=PANEL, fg=DIM, font=FONT_S).pack(side="right")
@@ -2837,7 +2848,7 @@ class App:
         elif _bili:
             self._bili_fmt_lbl = tk.Label(row3, text="", bg=PANEL, fg=MUTED, font=FONT_S)
             self._bili_fmt_lbl.pack(side="left")
-            tk.Label(row3, text=tr("音频是 B 站自己的 AAC 流，不转码"),
+            tk.Label(row3, text=tr("音频是 B 站自己的 AAC 流"),
                      bg=PANEL, fg=DIM, font=FONT_S).pack(side="right")
             self.max_var = tk.StringVar(value="0")
             self.want_var = tk.StringVar(value="post")
@@ -2940,24 +2951,24 @@ class App:
                            highlightthickness=0).pack(side="left", padx=(6, 0))
         tk.Label(r3b, text=tr("慢一点不容易被限速"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="right")
 
-        # 转成 MP3：组件是可选的（主程序不带 ffmpeg），所以这一行既是设置
-        # 也是「装没装」的状态条 —— 用户一眼能看出为什么勾了没反应。
+        # 下载格式：原样 / MP3 三种码率。转码要耗时间，所以是用户自己挑，
+        # 不替他默认开。右边那行同时兼作状态和进度：
+        # 不转的时候说组件在哪儿，转的时候说转到几成、还要几分几秒。
         r3c = tk.Frame(body2, bg=PANEL)
         r3c.pack(fill="x", pady=(8, 0))
-        tk.Label(r3c, text=tr("转成 MP3"), bg=PANEL, fg=MUTED,
+        tk.Label(r3c, text=tr("下载格式"), bg=PANEL, fg=MUTED,
                  font=FONT_S).pack(side="left")
-        self.tc_var = tk.BooleanVar(value=bool(self.codec_on))
-        tk.Checkbutton(r3c, text=tr("下载完自动转"), variable=self.tc_var,
-                       command=self._on_tc_toggle, bg=PANEL, fg=FG, selectcolor=PANEL2,
-                       activebackground=PANEL, activeforeground=CYAN, font=FONT_S,
-                       bd=0, highlightthickness=0).pack(side="left", padx=(6, 0))
-        self._kbps_drop(r3c).pack(side="left", padx=(4, 0))
+        self._fmt_drop(r3c).pack(side="left", padx=(6, 0))
         self.tc_keep_var = tk.BooleanVar(value=bool(self.codec_keep))
-        tk.Checkbutton(r3c, text=tr("保留原文件"), variable=self.tc_keep_var,
-                       command=self._on_tc_keep, bg=PANEL, fg=FG, selectcolor=PANEL2,
-                       activebackground=PANEL, activeforeground=CYAN, font=FONT_S,
-                       bd=0, highlightthickness=0).pack(side="left", padx=(10, 0))
-        self.tc_btn = self._btn(r3c, tr("获取"), self.open_codec, "ghost")
+        self.tc_keep = tk.Checkbutton(r3c, text=tr("保留原文件"), variable=self.tc_keep_var,
+                                      command=self._on_tc_keep, bg=PANEL, fg=FG,
+                                      selectcolor=PANEL2, activebackground=PANEL,
+                                      activeforeground=CYAN, font=FONT_S,
+                                      bd=0, highlightthickness=0)
+        self.tc_keep.pack(side="left", padx=(10, 0))
+        if not self.codec_on:
+            self.tc_keep.configure(state="disabled")
+        self.tc_btn = self._btn(r3c, tr("组件"), self.open_codec, "ghost")
         self.tc_btn.pack(side="right")
         self.tc_lbl = tk.Label(r3c, text="", bg=PANEL, fg=MUTED, font=FONT_S)
         self.tc_lbl.pack(side="right", padx=(0, 8))
@@ -3474,8 +3485,11 @@ class App:
                 tail = tr("；同名时自动补编号，不会覆盖")
             if self.bili_kind_var.get() == "video":
                 lbl.configure(text=tr("格式：MP4 · 整段单文件，含音轨") + tail)
+            elif self.codec_on:
+                lbl.configure(text=(tr("格式：MP3 %dK · 下载完自动转")
+                                    % self.codec_kbps) + tail)
             else:
-                lbl.configure(text=tr("格式：M4A · 原样保存，不转码") + tail)
+                lbl.configure(text=tr("格式：M4A，可选转 MP3") + tail)
         except Exception:
             pass
 
@@ -5122,10 +5136,22 @@ class App:
         except Exception:
             pass
 
-    # ================= 转成 MP3 =================
-    def _kbps_drop(self, parent):
-        """码率下拉。indicatoron=False + 自己画 ▾ —— tk 默认那个三角在浅色下是条横杠"""
-        mb = tk.Menubutton(parent, text="%dK ▾" % int(self.codec_kbps), bg=PANEL2,
+    # ================= 下载格式 / 转成 MP3 =================
+    @property
+    def codec_on(self):
+        """选了 MP3 才算「要转」；「原样保存」时完全不走转码那条路"""
+        return self.codec_fmt not in ("", "orig")
+
+    @property
+    def codec_kbps(self):
+        try:
+            return int(self.codec_fmt)
+        except Exception:
+            return 192
+
+    def _fmt_drop(self, parent):
+        """格式下拉。indicatoron=False + 自己画 ▾ —— tk 默认那个三角在浅色下是条横杠"""
+        mb = tk.Menubutton(parent, text=_fmt_label(self.codec_fmt), bg=PANEL2,
                            fg=FG, font=FONT_S, relief="flat", bd=0, padx=8, pady=2,
                            cursor="hand2", activebackground=BTN, activeforeground=CYAN,
                            highlightthickness=1, highlightbackground=LINE,
@@ -5133,51 +5159,58 @@ class App:
         m = tk.Menu(mb, tearoff=0, bg=PANEL2, fg=FG, font=FONT_S,
                     activebackground=CYAN, activeforeground=BG, bd=0)
         mb["menu"] = m
-        for k in (64, 128, 192, 320):
-            m.add_command(label="%dK" % k, command=lambda v=k: self._on_tc_kbps(v))
-        self._kbps_mb = mb
+        for f in FORMATS:
+            m.add_command(label=_fmt_label(f), command=lambda v=f: self._on_fmt(v))
+        self._fmt_mb = mb
         return mb
 
+    def _set_tc_lbl(self, text, color=None):
+        try:
+            self.tc_lbl.configure(text=text, fg=(color or MUTED))
+        except Exception:
+            pass
+
     def _paint_codec(self):
-        """组件状态：装了就写「已就绪」，没装写「未安装」并在右边给「获取」"""
-        ff = codec.find()
-        try:
-            if ff:
-                v = codec.version()
-                self.tc_lbl.configure(
-                    fg=GREEN,
-                    text=(tr("组件已就绪（ffmpeg %s）") % v) if v else tr("组件已就绪"))
-                self.tc_btn.configure(text=tr("重新检测"))
-            else:
-                self.tc_lbl.configure(fg=DIM, text=tr("组件未安装"))
-                self.tc_btn.configure(text=tr("获取"))
-        except Exception:
-            pass
-
-    def _on_tc_toggle(self):
-        self.codec_on = bool(self.tc_var.get())
-        try:
-            save_prefs(codec=self.codec_on)
-        except Exception:
-            pass
-        if self.codec_on and not codec.find():
-            # 勾上了却没组件：别让它空着转不动，直接把「怎么装」摆出来
-            self.log(tr("勾了「下载完自动转」，但转码组件还没装 —— 这次先存原文件"))
-            self.open_codec()
+        """不转的时候这一行是组件状态；转的时候归进度用，别互相盖"""
+        if getattr(self, "_tc_busy", False):
             return
-        self.log(tr("下载完自动转成 MP3：%s") % (tr("开着") if self.codec_on else tr("关掉")))
+        try:
+            if codec.find():
+                v = codec.version()
+                self._set_tc_lbl((tr("组件已就绪（ffmpeg %s）") % v) if v
+                                 else tr("组件已就绪"), GREEN)
+            elif codec.has_payload():
+                self._set_tc_lbl(tr("内置组件 · 第一次转码时自动就位"), DIM)
+            else:
+                self._set_tc_lbl(tr("没找到转码组件"), DIM)
+        except Exception:
+            pass
 
-    def _on_tc_kbps(self, kbps):
-        self.codec_kbps = int(kbps)
+    def _on_fmt(self, fmt):
+        """换格式只改设置，不偷偷开始转；已经在下的那条也照旧按原样存"""
+        fmt = fmt if fmt in FORMATS else "orig"
+        self.codec_fmt = fmt
         try:
-            self._kbps_mb.configure(text="%dK ▾" % self.codec_kbps)
+            self._fmt_mb.configure(text=_fmt_label(fmt))
         except Exception:
             pass
         try:
-            save_prefs(kbps=self.codec_kbps)
+            self.tc_keep.configure(state=("normal" if fmt != "orig" else "disabled"))
         except Exception:
             pass
-        self.log(tr("转码码率改成 %dK") % self.codec_kbps)
+        try:
+            save_prefs(fmt=fmt)
+        except Exception:
+            pass
+        self._paint_codec()
+        try:
+            self._bili_fmt_update()
+        except Exception:
+            pass
+        if fmt == "orig":
+            self.log(tr("下载格式：原样保存，不转码"))
+        else:
+            self.log(tr("下载格式：MP3 %dK，下载完一条条转") % self.codec_kbps)
 
     def _on_tc_keep(self):
         self.codec_keep = bool(self.tc_keep_var.get())
@@ -5211,11 +5244,12 @@ class App:
             if manual:
                 self.log(tr("这个格式不用转：%s") % os.path.basename(path))
             return False
-        if not codec.find():
+        # 内置组件还没解出来也照样能排 —— 转码线程会先把它解出来
+        if not codec.find() and not codec.has_payload():
             if not self._codec_warned:
                 self._codec_warned = True
-                self.log(tr("转码组件没装，这次先存原文件"
-                            "（点「转成 MP3」右边的「获取」看怎么装）"))
+                self.log(tr("没找到转码组件，这次先存原文件"
+                            "（右边「组件」里能看到状态）"))
             if manual:
                 self.open_codec()
             return False
@@ -5230,19 +5264,46 @@ class App:
         return False
 
     # ---------- 转码线程的回调（在后台线程里调，界面一律走 self.ui） ----------
+    def _tc_prep(self, ratio):
+        """第一次转码：内置组件解出来这一段（100 MB 上下，只这一次）"""
+        if not getattr(self, "_prep_logged", False):
+            self._prep_logged = True
+            self.log(tr("第一次转码，先把内置的 ffmpeg 解出来（只这一次）"))
+        pct = int(max(0.0, min(1.0, float(ratio or 0))) * 100)
+        text = tr("正在解出内置组件 %d%%") % pct
+        self.ui(lambda: self._set_tc_lbl(text, CYAN))
+        if pct >= getattr(self, "_prep_step", 0) + 25:
+            self._prep_step = pct
+            self.log("  " + text)
+
     def _tc_start(self, src, dst):
         self._tc_step = -1
-        self.log(tr("转成 MP3：%s") % os.path.basename(src))
+        self._tc_busy = True
+        self._prep_logged = False
+        self._prep_step = 0
+        text = tr("转成 MP3：%s") % os.path.basename(src)
+        self.ui(lambda: self._set_tc_lbl(text, CYAN))
+        self.log(text)
 
     def _tc_prog(self, src, ratio, cur, total):
-        step = int(ratio * 4)                  # 每 25% 一行，别把日志刷满
+        pct = int(max(0.0, min(1.0, float(ratio or 0))) * 100)
+        try:
+            n = self.transcoder.pending()
+        except Exception:
+            n = 0
+        text = tr("转码 %d%%（%s / %s）") % (pct, _mmss(cur), _mmss(total))
+        if n > 1:
+            text += tr(" · 后面还有 %d 个") % (n - 1)
+        self.ui(lambda: self._set_tc_lbl(text, CYAN))
+        step = int(pct / 25)                   # 每 25% 一行，别把日志刷满
         if step <= self._tc_step:
             return
         self._tc_step = step
-        self.log("  %s %d%%（%s / %s）" % (os.path.basename(src)[:26],
-                                          int(ratio * 100), _mmss(cur), _mmss(total)))
+        self.log("  %s %d%%（%s / %s）" % (os.path.basename(src)[:26], pct,
+                                          _mmss(cur), _mmss(total)))
 
     def _tc_done(self, src, dst, keep):
+        self._tc_busy = False
         try:
             # 账本跟着改成 MP3 —— 不然历史里那条会变成「已丢失」
             self.hist.retarget(src, dst)
@@ -5255,9 +5316,12 @@ class App:
         self.log(tr("✓ 转好了：%s（%s%s）") % (
             os.path.basename(dst), _mb(sz), tr("，原文件已删") if not keep else ""))
         self.ui(self._refresh_hist)
+        self.ui(self._paint_codec)
 
     def _tc_fail(self, src, err):
+        self._tc_busy = False
         self.log(tr("转码失败：%s（%s）") % (os.path.basename(src), err))
+        self.ui(self._paint_codec)
 
     def _refresh_hist(self):
         try:
@@ -5637,8 +5701,9 @@ class App:
             "   · 抖音 · 视频 / 图文：走浏览器采集，要扫一次码登录；\n"
             "   · 喜马拉雅 · 播客音频：只读专辑自己的公开 RSS，不用浏览器、不用登录、不碰付费墙；\n"
             "     免费播客有 Feed，会员 / 付费专辑服务端直接返回空，本来就抓不到。\n"
-            "   · 音频原样存成 M4A（手机、电脑、剪辑软件都能直接放），不转码，不损失音质；\n"
-            "     要 MP3 就勾「转成 MP3」，那个组件是可选的，不装照样能下。\n\n"
+            "   · 音频默认原样存成 M4A（手机、电脑、剪辑软件都能直接放），不转码，不损失音质；\n"
+            "     要 MP3 就在「下载格式」里挑 128K / 192K / 320K —— 转码在本机做，会多花点时间，\n"
+            "     进度就显示在下拉框右边那行；不挑就一直存原样，谁也不多等。\n\n"
             "① 添加要备份的账号（可以加很多个）\n"
             "   · 直接打 Douyin 号（如 91718726759）或昵称 → 点「添加」，程序自己去搜；\n"
             "     搜到多个同名账号会弹窗让你选，绝不替你猜。\n"
@@ -5926,10 +5991,20 @@ def _selfcheck():
     except Exception as e:
         out.append("history 失败 %s: %s" % (type(e).__name__, e))
 
-    # ④d 转码组件（可选）：找到就报位置和版本，没找到就明说「没装是正常的」
+    # ④d 转码组件（内置）：报载荷、位置、版本；带 codec 参数就真解一遍、真转一条
     try:
         from engine import codec as _cd
+        _info = _cd.payload_info()
+        if _info:
+            out.append("codec 内置 %.1f MB 压着（解开 %.1f MB，sha256 %s…）"
+                       % (_info["packed"] / 1048576.0, _info["raw"] / 1048576.0,
+                          _info["sha256"][:12]))
+        else:
+            out.append("codec 无内置载荷（源码运行或没打包载荷）")
         _ff = _cd.find()
+        if not _ff and _info and "codec" in sys.argv:
+            _ff = _cd.ensure()
+            out.append("codec 解出 ok → %s" % (_ff or "失败"))
         if _ff:
             out.append("codec ok：ffmpeg %s → %s" % (_cd.version(), _ff))
             if "codec" in sys.argv:        # --selfcheck codec：真转一条，端到端
@@ -5952,7 +6027,7 @@ def _selfcheck():
                               os.path.getsize(_dst) / 1024.0))
                 shutil.rmtree(_td, ignore_errors=True)
         else:
-            out.append("codec 未安装（正常：转码是可选组件，下载不受影响）")
+            out.append("codec 未就位（这个位置没有组件，下载不受影响）")
             out.append("codec 目录 %s" % _cd.codec_dir())
     except Exception as e:
         out.append("codec 失败 %s: %s" % (type(e).__name__, e))
