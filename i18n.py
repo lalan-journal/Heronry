@@ -168,9 +168,11 @@ EN = {
     "升级": "Upgrade",
     "升级到 %s": "Upgrade to %s",
     "更多小工具": "More tools",
-    "把 Douyin 账号主页上公开可见的作品（视频、图文）存到你自己电脑里，按日期归档，下过的自动跳过，多账号排队。":
+    "打开兰兰软件集": "More apps by Lanlan",
+    "把 Douyin 账号主页上公开可见的作品（视频、图文）存到你自己电脑里，按日期归档，下过的自动跳过，多账号排队，没下全的会自己补一遍。":
         "Public posts (videos and photo posts) from a Douyin profile, saved to your own computer, "
-        "filed by date, already-downloaded ones skipped, several accounts queued.",
+        "filed by date, already-downloaded ones skipped, several accounts queued, shortfalls "
+        "topped up automatically.",
     "平时不联网。只有你点「检查更新」时，程序才发一次 GET 到 api.github.com，不带标识、不传任何内容。":
         "Normally offline. Only when you press \"Check for updates\" does the app send a single GET "
         "to api.github.com, with no identifier and none of your content.",
@@ -226,6 +228,10 @@ EN = {
     "语言": "Language",
     "打不开下载目录：%s": "Can't open the download folder: %s",
     "内容备份": "Content archiver",
+    # 顶栏副标题：说的是"存什么"，不绑死某个平台，将来接别的内容源也不用改
+    "短视频 · 音频备份": "Video & audio archive",
+    "浅色": "Light",
+    "深色": "Dark",
     "本地运行 · 仅「检查更新」时联网一次":
         "Offline · one GET on update check",
     "免责": "Legal",
@@ -236,6 +242,25 @@ EN = {
     "添加": "Add",
     "粘主页链接 / 分享文案，或直接打 Douyin 号、昵称（如 91718726759）":
         "Paste a profile link / share text, or type a Douyin ID or nickname (e.g. 91718726759)",
+    "多个账号可以用逗号或换行隔开，一次全加进来":
+        "Separate several with commas or newlines to add them all at once",
+    "一次收到 %d 个：%d 个是链接、直接加好；剩下 %d 个要搜名字，正在查…":
+        "%d pasted: %d links added directly, resolving the other %d by name…",
+    "正在查 %d/%d：%s": "Resolving %d/%d: %s",
+    "「%s」搜索出错：%s": "Search failed for \"%s\": %s",
+    "✗「%s」没搜到，跳过（同名 %d 个，可以单个粘主页链接）":
+        "✗ \"%s\" not found, skipped (%d same-named; paste its profile link instead)",
+    "批量添加完成：新增 %d 个": "Bulk add done: %d new",
+    "批量添加出错：%s": "Bulk add failed: %s",
+    "⚠ 主页显示共 %d 条，只采到 %d 条，自动再补一遍…":
+        "⚠ Profile shows %d posts but only %d came through — collecting again…",
+    "补采中… %d/%d": "Collecting more… %d/%d",
+    "补采出错：%s": "Top-up failed: %s",
+    "（主页显示共 %d 条）": " (profile shows %d in total)",
+    "有 %d 个没下来，自动再试一遍…": "%d failed — retrying automatically…",
+    # 下面两条只有中文分支会用（英文分支在 _fans 里直接算好），留着是为了表里不缺项
+    "%d 粉": "%d fans",
+    "%.1f 万粉": "%.1f ×10k fans",
     "从文本导入": "Import from file",
     "删除选中": "Remove selected",
     "清空列表": "Clear list",
@@ -377,6 +402,8 @@ EN = {
     "正在启动浏览器…": "Starting the browser…",
     "启动专用浏览器（独立配置，不影响你平时的浏览器）":
         "Starting a dedicated browser (separate profile; your everyday browser is untouched)",
+    "浏览器已就绪，接管调试端口":
+        "Browser ready, attached to its debugging port",
     "浏览器启动失败：%s": "Browser failed to start: %s",
     "浏览器启动失败": "Browser failed to start",
     "从本地备份恢复了 %d 条登录信息，正在刷新…":
@@ -402,6 +429,16 @@ EN = {
         "Scrolling to collect — please don't touch that window while it runs",
     "（顺手挡掉了 %d 条不属于这个号的内容）":
         "(also filtered out %d items that belong to someone else)",
+    "等页面把作品列表渲染出来…": "Waiting for the post grid to render…",
+    "页面作品列表迟迟没出来，先按现有的采":
+        "The post grid still hasn't appeared; working with what's loaded",
+    "滚动停住了（已有 %d 条 / 主页显示 %d 条），回到顶部重新触发第 %d 次…":
+        "Scrolling stalled at %d of %d — restarting from the top, attempt %d…",
+    "补采后仍只有 %d 条 / 共 %d 条，可能被限流；歇几分钟再点一次会接着补":
+        "Still only %d of %d after the retry — possibly rate-limited; "
+        "wait a few minutes and run it again to continue",
+    "已达到上限 %d 条，停止": "Reached the %d-item limit, stopping",
+    "滚动异常：%s": "Scroll error: %s",
     "没采到，重试中…": "Nothing collected; retrying…",
     "这个号采到 %d 条": "%d items collected from this account",
     "两次都没采到：可能这个号的作品对你不可见（私密 / 仅好友），或者链接不对":
@@ -432,6 +469,8 @@ EN = {
     "（账号库写入失败：%s）": "(vault write failed: %s)",
     "没有需要下载的（日期外 %d、已下过 %d、类型不符 %d）":
         "Nothing to download (out of range %d, already downloaded %d, kind mismatch %d)",
+    "其中 %d 个以前下过、但当前目录里找不到，重新下一份":
+        "%d of them were downloaded before but aren't in this folder — fetching again",
     "开始下载 %d 个文件": "Downloading %d files",
     "（账号库记账失败：%s）": "(vault bookkeeping failed: %s)",
     "[%d/%d] 完成：成功 %d，失败 %d": "[%d/%d] done: %d ok, %d failed",
@@ -461,6 +500,7 @@ EN = {
     "   · 直接打 Douyin 号（如 91718726759）或昵称 → 点「添加」，程序自己去搜；\n"
     "     搜到多个同名账号会弹窗让你选，绝不替你猜。\n"
     "   · 也可以粘主页链接或分享文案。\n"
+    "   · 一次要加好几个：用逗号或换行隔开，粘一次、点一次「添加」就全进来了。\n"
     "   · 列表里点一下 →「删除选中」删掉；「清空列表」全部清掉。\n"
     "   · 列表自动保存，下次打开还在。\n\n"
     "② 设置下载范围\n"
@@ -472,8 +512,11 @@ EN = {
     "   · 会按列表顺序，一个号一个号采集 + 下载；\n"
     "   · 第一次需要在一个专用的浏览器窗口里扫码登录一次，之后会记住；\n"
     "   · 每个号单独一个文件夹，文件名是「日期_描述_编号」；\n"
-    "   · 下过的会记住，重复跑也不会重复下。\n\n"
+    "   · 下过的会记住，重复跑也不会重复下；\n"
+    "   · 采完会跟主页上的作品数对一下，差得多的自动再采一遍；\n"
+    "     下载失败的也会自动重试一次，两次都不行的才留给你点「重试失败项」。\n\n"
     "说明：\n"
+    "· 语言和深浅色直接点右上角那两个按钮，不用进菜单。\n"
     "· 平时不联网，不经过任何服务器，不上传任何数据；\n"
     "  只有点「检查更新」时才发一次 GET，不带标识、不传内容。\n"
     "· 采集时别在那个浏览器窗口里手动滚动，会打断它。\n"
@@ -483,6 +526,8 @@ EN = {
         "for it.\n"
         "     If several accounts share the name, it asks you to pick — it never guesses.\n"
         "   · You can also paste a profile link or share text.\n"
+        "   · Adding several at once: separate them with commas or newlines, paste once, press "
+        "\"Add\" once.\n"
         "   · Click a row, then \"Remove selected\"; \"Clear list\" empties the whole list.\n"
         "   · The list saves itself and is still there next time.\n\n"
         "② Set the download range\n"
@@ -495,8 +540,13 @@ EN = {
         "   · The first run needs one QR login in a dedicated browser window; it is remembered "
         "after that;\n"
         "   · Each account gets its own folder, files named \"date_caption_id\";\n"
-        "   · Downloaded items are remembered, so re-running never downloads them twice.\n\n"
+        "   · Downloaded items are remembered, so re-running never downloads them twice;\n"
+        "   · After collecting, the count is checked against the profile; big shortfalls are "
+        "collected again automatically;\n"
+        "     failed downloads are retried once too — only what fails twice waits for \"Retry "
+        "failed\".\n\n"
         "Notes:\n"
+        "· Language and dark/light are the two buttons at the top right — no menu needed.\n"
         "· Normally offline: no server in between, nothing uploaded;\n"
         "  only \"Check for updates\" sends a single GET, with no identifier and none of your "
         "content.\n"
