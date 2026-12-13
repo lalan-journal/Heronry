@@ -387,7 +387,7 @@ def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
                       "no_url": 0, "no_date": 0, "paid": 0, "failed": 0}
     lo, hi = _ms(date_from), _ms(date_to)
     kept = 0
-    taken = set(present or ())       # 盘上已有的 + 本批已排队的文件名
+    taken = {str(n).lower() for n in (present or ())}   # 盘上已有的 + 本批已排队的文件名
     seen = set()                     # 同一个视频被加了两遍，只排一次
     for i, e in enumerate(entries, 1):
         if stop and stop():
@@ -417,18 +417,23 @@ def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
         ext = "m4a" if mode == "audio" else "mp4"
         plain = "%s.%s" % (stem, ext)
         withid = "%s_%s.%s" % (stem, cid6, ext)
+
+        def has(name):
+            """盘上和本批里都按小写比 —— Windows 不分大小写，英文标题常带大写"""
+            return name.lower() in taken
+
         done = bool(skip_done and uid and skip_done.is_done(uid, tid))
         if not done and skip_done and uid and present is not None:
             # 2.4.0 时代强制带编号，记录键也没分格式。那些文件还在盘上的，
             # 按「盘上有就算下过」认下来，别为了改个名再下一份。
-            if withid in taken and plain not in taken:
+            if has(withid) and not has(plain):
                 try:
                     skip_done.mark(uid, tid)
                 except Exception:
                     pass
                 done = True
         if done:
-            if present is None or plain in taken or withid in taken:
+            if present is None or has(plain) or has(withid):
                 stat["skipped_done"] += 1
                 continue
             stat["redownload"] += 1
@@ -459,12 +464,12 @@ def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
         withid = "%s_%s.%s" % (stem, cid6, ext)
         if name_id:
             fname = withid
-        elif plain not in taken:
+        elif not has(plain):
             fname = plain
         else:
             # 撞名了就补编号；盘上本来就是这个带编号的名字也沿用，别另存一份
             fname = withid
-        taken.add(fname)
+        taken.add(fname.lower())
         head = fname[:-(len(ext) + 1)]
 
         if by_month and ct:
