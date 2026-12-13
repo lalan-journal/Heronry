@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Heronry —— 抖音 / 喜马拉雅 下载器
+Heronry —— 抖音 / B站 / 喜马拉雅 下载器
 采集指定账号的公开作品（视频 / 图文），按日期范围下载到本地，自动跳过已下载的。
 内核使用系统自带 Edge（独立配置目录），不碰平台签名算法，全部本地运行。
 只有点「检查更新」时才发一次 GET，不带标识、不传内容。
@@ -23,6 +23,7 @@ from engine.collector import Collector
 from engine.downloader import (Downloader, build_jobs, clean, default_download_dir,
                                present_tails)
 from engine.failq import FailQueue
+from engine import bilibili as bl
 from engine import himalaya as xm
 from engine.meta import Meta
 from engine.store import Store, app_dir
@@ -30,7 +31,7 @@ from engine.vault import Vault
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.3.2"
+VERSION = "2.4.0"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
@@ -1306,8 +1307,8 @@ class AboutWindow(tk.Toplevel):
 
         tk.Label(pad, text=tr("把公开的作品和播客音频，按日期存到本地。"),
                  bg=BG, fg=FG, font=FONT, anchor="w").pack(fill="x", pady=(6, 0))
-        tk.Label(pad, text=tr("非官方工具 · 由个人开发，与抖音、喜马拉雅及其运营方没有隶属、"
-                             "合作或授权关系；名字里的平台名只说明能处理哪家的内容。"),
+        tk.Label(pad, text=tr("非官方工具 · 由个人开发，与抖音、哔哩哔哩、喜马拉雅及其运营方"
+                             "没有隶属、合作或授权关系；名字里的平台名只说明能处理哪家的内容。"),
                  bg=BG, fg=MUTED, font=FONT_S, anchor="w", justify="left",
                  wraplength=wrap).pack(fill="x", pady=(4, 0))
 
@@ -1339,16 +1340,19 @@ class AboutWindow(tk.Toplevel):
             tk.Label(pad, text=text, bg=BG, fg=fg, font=font, anchor="w",
                      justify="left", wraplength=wrap).pack(fill="x", pady=gap)
 
-        para(tr("两个内容源：抖音账号主页上公开的视频、图文；喜马拉雅免费播客专辑的音频。"
-             "都按日期归档，下过的自动跳过，多个账号 / 专辑排队，没下全的会自己补一遍。"
+        para(tr("三个内容源：抖音账号主页上公开的视频、图文；B 站公开的视频与音频；"
+             "喜马拉雅免费播客专辑的音频。都按日期归档，下过的自动跳过，"
+             "多个账号 / 视频 / 专辑排队，没下全的会自己补一遍。"
              "喜马拉雅只读专辑自己的公开 RSS，会员和付费专辑根本没有 Feed，也就抓不到；"
-             "音频原样保存成 M4A，不转码、不损失音质。"), gap=(0, 8))
-        para(tr("抖音源平时不联网。选喜马拉雅时要联网：连 www.ximalaya.com 读专辑的公开 RSS，"
-             "再连音频服务器 xmcdn.com 取文件本身。两处都只读、不带账号、不上传任何内容；"
+             "B 站只取公开能看的部分，付费与充电专属直接跳过。"
+             "音频都原样保存成 M4A，不转码、不损失音质。"), gap=(0, 8))
+        para(tr("抖音源平时不联网。选喜马拉雅要连 www.ximalaya.com 读公开 RSS，"
+             "再连 xmcdn.com 取文件；选 B 站要连 api.bilibili.com 读视频信息，"
+             "再连 bilivideo.com 取文件本身。三处都只读、不登录、不上传任何内容；"
              "「检查更新」是唯一一次主动去 api.github.com 的请求，带上软件名与版本号，不带标识。"),
              gap=(0, 8))
         para(tr("抖音采集用的是系统自带的 Edge，登录状态只存在本机这个目录里；"
-             "喜马拉雅不用浏览器，也不需要登录。"), gap=(0, 16))
+             "喜马拉雅和 B 站都不用浏览器，也不需要登录。"), gap=(0, 16))
 
         para(tr("许可"), fg=FG, font=FONT_B, gap=(0, 8))
         para(tr("本软件以 MIT 许可发布。欢迎任何人 fork、修改、再分发——包括做成"
@@ -1417,18 +1421,21 @@ class DisclaimerWindow(tk.Toplevel):
         tk.Frame(pad, bg=LINE, height=1).pack(fill="x", pady=(10, 12))
 
         xm = (getattr(app, "source", "") == "xm")
+        on_bili = (getattr(app, "source", "") == "bili")
         items = [
             # 这条放最前面：名字里带平台名，必须把「不是官方」说清楚，也顺带说明白为什么能这么写
             (tr("非官方工具"),
-             tr("本软件由个人开发，与抖音、喜马拉雅及其运营方没有隶属、合作或授权关系。"
+             tr("本软件由个人开发，与抖音、哔哩哔哩、喜马拉雅及其运营方没有隶属、合作或授权关系。"
                 "名字里出现平台名称，只是说明能处理哪个平台的内容，不带官方色彩，"
                 "也没有得到平台的认可或推荐。")),
             (tr("做什么"), tr("把平台上公开可访问的内容，在你自己的电脑上存一份。")),
             (tr("只备份你有权保存的内容"), tr("转载、二次发布、商用，请自己先取得授权。")),
             (tr("不碰平台"),
-             (tr("不破解、不绕过登录、不改动平台上的任何数据；用的是你自己扫码的登录状态。")
-              if not xm else
-              tr("只读专辑自己的公开 RSS，不登录、不模拟客户端、不碰会员和付费内容。"))),
+             (tr("只调 B 站的公开接口，不登录、不破解、不模拟客户端，"
+                 "不下载付费视频与充电专属内容。") if on_bili else
+              tr("只读专辑自己的公开 RSS，不登录、不模拟客户端、不碰会员和付费内容。")
+              if xm else
+              tr("不破解、不绕过登录、不改动平台上的任何数据；用的是你自己扫码的登录状态。"))),
             (tr("不提供内容"),
              tr("软件本身不提供、不托管、不分发任何音视频；下下来的东西只在你自己的硬盘上。")),
             (tr("下载节奏自己节制"), tr("别让平台和作者的服务器多扛额外的压力。")),
@@ -1475,9 +1482,13 @@ class App:
                 self.source = (json.load(f) or {}).get("source") or "douyin"
         except Exception:
             pass
-        if self.source not in ("douyin", "xm"):
+        if self.source not in ("douyin", "xm", "bili"):
             self.source = "douyin"
         self.xm_albums = []                    # [{"id","title"}]
+        self.bili_items = []                   # [{"ident","title","n"}] B 站视频 / 多P / 合集
+        self._bili_kind = "audio"              # audio = 只取音频，video = 存视频
+        self._bili_q = {"audio": 192, "video": 720}
+        self._bili_detail = {}                 # ident -> 摊开后的条目，下载时不用再查一遍
         self._xm_titles = {}                   # 专辑 ID -> 标题（下载时回填列表用）
         self.collecting = False
         self.downloading = False
@@ -1510,6 +1521,7 @@ class App:
         self._seed_vault()
         self._load_accounts()
         self._load_xm()
+        self._load_bili()
         self.refresh_accounts()
         self.refresh_stat()
         self.pump()
@@ -1598,7 +1610,8 @@ class App:
         """换主题 / 换语言后整体重画一遍；输入框、日志、状态、开着的子窗都留住"""
         keep = {}
         for k in ("url_var", "max_var", "want_var", "type_var", "skip_var", "month_var",
-                  "from_var", "to_var", "dir_var", "pace_var"):
+                  "from_var", "to_var", "dir_var", "pace_var", "bili_kind_var",
+                  "bili_q_var"):
             v = getattr(self, k, None)
             try:
                 keep[k] = v.get()
@@ -1785,6 +1798,9 @@ class App:
             pass
 
     def _build(self):
+        # 这两个控件只在 B 站源下建，换源时旧引用要清掉，别指向已销毁的窗口
+        self._bili_q_row = None
+        self._bili_fmt_lbl = None
 
         # 进度条用深色，别在暗色界面上戳一条白杠
         try:
@@ -1817,7 +1833,7 @@ class App:
         top = tk.Frame(root, bg=BG)
         top.pack(fill="x", padx=16, pady=(12, 0))
         tk.Label(top, text="Heronry", bg=BG, fg=CYAN, font=FONT_T).pack(side="left")
-        tk.Label(top, text=tr("抖音 · 喜马拉雅 下载器"), bg=BG, fg=FG,
+        tk.Label(top, text=tr("抖音 · B站 · 喜马拉雅 下载器"), bg=BG, fg=FG,
                  font=FONT_T).pack(side="left", padx=(8, 0))
 
         # 按钮上写的是"点一下会变成什么"，不是"现在是什么"。
@@ -1834,8 +1850,12 @@ class App:
         bar = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
         bar.pack(fill="x", padx=16, pady=(9, 9))
         # 措辞按内容源走：喜马拉雅要读 RSS、取音频，不能说「本地运行」
-        note = (tr("联网读公开 RSS · 不上传任何内容") if self.source == "xm"
-                else tr("本地运行 · 仅「检查更新」时联网一次"))
+        if self.source == "xm":
+            note = tr("联网读公开 RSS · 不上传任何内容")
+        elif self.source == "bili":
+            note = tr("联网读公开接口 · 不登录、不上传任何内容")
+        else:
+            note = tr("本地运行 · 仅「检查更新」时联网一次")
         tk.Label(bar, text=note, bg=PANEL, fg=MUTED,
                  font=FONT_S).pack(side="left", padx=12, pady=8)
         self._btn(bar, tr("退出"), self.on_close, "ghost").pack(side="right", padx=(0, 8), pady=5)
@@ -1847,12 +1867,16 @@ class App:
 
         # ---------- ① 内容源 + 列表 ----------
         _xm = (self.source == "xm")
+        _bili = (self.source == "bili")
         card1, body1, head1 = self._card(
-            root, tr("① 添加要下载的专辑（可以加多个）") if _xm
-            else tr("① 添加要备份的账号（可以加多个）"))
+            root, tr("① 添加要下载的视频 / 合集（可以加多个）") if _bili
+            else (tr("① 添加要下载的专辑（可以加多个）") if _xm
+                  else tr("① 添加要备份的账号（可以加多个）")))
         card1.pack(fill="x", padx=16, pady=(4, 8))
         self.status_lbl = tk.Label(head1,
-                                   text=tr("● 公开 RSS · 不用登录") if _xm else tr("● 未连接"),
+                                   text=(tr("● 公开 RSS · 不用登录") if _xm else
+                                         (tr("● 公开接口 · 不用登录") if _bili
+                                          else tr("● 未连接"))),
                                    bg=PANEL, fg=MUTED, font=FONT_S)
         self.status_lbl.pack(side="right")
 
@@ -1862,6 +1886,7 @@ class App:
         srow.pack(fill="x", pady=(0, 8))
         tk.Label(srow, text=tr("内容源"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         for val, txt in (("douyin", tr("抖音 · 视频 / 图文")),
+                         ("bili", tr("B站 · 视频 / 音频")),
                          ("xm", tr("喜马拉雅 · 播客音频"))):
             self._btn(srow, txt, (lambda v=val: self.switch_source(v)),
                       "primary" if self.source == val else "normal"
@@ -1879,6 +1904,9 @@ class App:
             # 站内搜索接口要登录，搜名称改成借浏览器打开搜索结果页
             self.btn_search = self._btn(row, tr("搜名称"), self.search_album, "normal")
             self.btn_search.pack(side="left", padx=(6, 0))
+        elif _bili:
+            self.btn_search = self._btn(row, tr("打开视频页"), self._open_bili_sel, "normal")
+            self.btn_search.pack(side="left", padx=(6, 0))
 
         if _xm:
             tk.Label(body1, text=tr("粘专辑链接，或直接打专辑 ID（如 79488738）"),
@@ -1886,6 +1914,12 @@ class App:
             tk.Label(body1, text=tr("多个专辑可以用逗号或换行隔开，一次全加进来；"
                                    "只认免费播客，会员 / 付费专辑抓不到；"
                                    "只知道名字就点「搜名称」，双击列表里的专辑能打开网页核对"),
+                     bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 5))
+        elif _bili:
+            tk.Label(body1, text=tr("粘视频链接、BV 号、av 号，或 b23.tv 短链（如 BV1GJ411x7h7）"),
+                     bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 2))
+            tk.Label(body1, text=tr("多 P 视频一次全要；属于合集的整章一起下；"
+                                   "只取公开能看的部分，付费 / 充电专属会跳过"),
                      bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 5))
         else:
             tk.Label(body1, text=tr("粘主页链接 / 分享文案，或直接打 Douyin 号、昵称（如 91718726759）"),
@@ -1904,8 +1938,10 @@ class App:
         lw = tk.Frame(body1, bg=PANEL2, highlightthickness=1, highlightbackground=LINE)
         lw.pack(fill="x")
         self.acc_box = lw
+        # B 站多了「音质 / 画质」一行，列表矮一行刚好装得下整屏（950 时不用出滚动条）
         self.acc_list = tk.Listbox(lw, bg=PANEL2, fg=FG, selectbackground=CYAN,
-                                   selectforeground=ON_ACCENT, font=FONT_S, height=4,
+                                   selectforeground=ON_ACCENT, font=FONT_S,
+                                   height=(3 if _bili else 4),
                                    bd=0, highlightthickness=0, activestyle="none",
                                    selectmode="extended")
         absb = ttk.Scrollbar(lw, command=self.acc_list.yview, style="Dark.Vertical.TScrollbar")
@@ -1917,7 +1953,9 @@ class App:
         row2 = tk.Frame(body1, bg=PANEL)
         row2.pack(fill="x", pady=(8, 0))
         self.btn_import = self._btn(row2, tr("从文本导入"),
-                                    self.import_albums if _xm else self.import_list, "primary")
+                                    self.import_bili if _bili
+                                    else (self.import_albums if _xm else self.import_list),
+                                    "primary")
         self.btn_import.pack(side="left")
         self._btn(row2, tr("删除选中"), self.remove_account, "ghost").pack(side="left", padx=(6, 0))
         self._btn(row2, tr("清空列表"), self.clear_accounts, "ghost").pack(side="left", padx=6)
@@ -1932,6 +1970,14 @@ class App:
             tk.Label(row3, text=tr("格式：M4A · 原样保存，不转码"),
                      bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
             tk.Label(row3, text=tr("音频来自专辑自己的公开 Feed"),
+                     bg=PANEL, fg=DIM, font=FONT_S).pack(side="right")
+            self.max_var = tk.StringVar(value="0")
+            self.want_var = tk.StringVar(value="post")
+            self.mix_lbl = None
+        elif _bili:
+            self._bili_fmt_lbl = tk.Label(row3, text="", bg=PANEL, fg=MUTED, font=FONT_S)
+            self._bili_fmt_lbl.pack(side="left")
+            tk.Label(row3, text=tr("音频是 B 站自己的 AAC 流，不转码"),
                      bg=PANEL, fg=DIM, font=FONT_S).pack(side="right")
             self.max_var = tk.StringVar(value="0")
             self.want_var = tk.StringVar(value="post")
@@ -1978,9 +2024,20 @@ class App:
         r2 = tk.Frame(body2, bg=PANEL)
         r2.pack(fill="x", pady=(8, 0))
         self.type_var = tk.StringVar(value="all")
+        self.bili_kind_var = tk.StringVar(value=self._bili_kind)
+        self.bili_q_var = tk.StringVar(
+            value=str(self._bili_q.get(self._bili_kind, 192 if self._bili_kind == "audio" else 720)))
         if _xm:
             tk.Label(r2, text=tr("音频不分类别，专辑里有什么就下什么"),
                      bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        elif _bili:
+            tk.Label(r2, text=tr("存什么"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+            for val, txt in (("audio", tr("只要音频")), ("video", tr("存视频（含音轨）"))):
+                tk.Radiobutton(r2, text=txt, variable=self.bili_kind_var, value=val,
+                               command=self._bili_kind_changed,
+                               bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
+                               activeforeground=CYAN, font=FONT_S, bd=0,
+                               highlightthickness=0).pack(side="left", padx=(6, 0))
         else:
             tk.Label(r2, text=tr("类型"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
             for val, txt in (("all", tr("视频 + 图文")), ("video", tr("只要视频")), ("image", tr("只要图文"))):
@@ -1993,11 +2050,17 @@ class App:
                        bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
                        activeforeground=CYAN, font=FONT_S, bd=0,
                        highlightthickness=0).pack(side="right")
-        self.month_var = tk.BooleanVar(value=(not _xm))
+        # 抖音作品多，默认按月分；B 站单视频常常就一个文件，默认不分
+        self.month_var = tk.BooleanVar(value=(not _xm and not _bili))
         tk.Checkbutton(r2, text=tr("按月分文件夹"), variable=self.month_var,
                        bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
                        activeforeground=CYAN, font=FONT_S, bd=0,
                        highlightthickness=0).pack(side="right", padx=(0, 10))
+
+        if _bili:
+            self._bili_q_row = tk.Frame(body2, bg=PANEL)
+            self._bili_q_row.pack(fill="x", pady=(6, 0))
+            self._bili_quality_fill()
 
         r3 = tk.Frame(body2, bg=PANEL)
         r3.pack(fill="x", pady=(8, 0))
@@ -2019,7 +2082,8 @@ class App:
 
         r4 = tk.Frame(body2, bg=PANEL)
         r4.pack(fill="x", pady=(10, 0))
-        self.btn_go = self._btn(r4, tr("全部下载") if _xm else tr("全部采集并下载"),
+        self.btn_go = self._btn(r4, (tr("全部下载") if (_xm or _bili)
+                                     else tr("全部采集并下载")),
                                 self.start_batch, "go")
         self.btn_go.pack(side="left")
         self.btn_stop = self._btn(r4, tr("停止"), self.stop_collect, "ghost")
@@ -2091,6 +2155,9 @@ class App:
         if self.source == "xm":
             self._refresh_stat_xm()
             return
+        if self.source == "bili":
+            self._refresh_stat_bili()
+            return
         n = len(self.items)
         v = sum(1 for it in self.items.values() if not it.get("imgs"))
         im = n - v
@@ -2099,10 +2166,23 @@ class App:
         if cts:
             rng = " · %s~%s" % (time.strftime("%Y-%m-%d", time.localtime(min(cts))),
                                 time.strftime("%Y-%m-%d", time.localtime(max(cts))))
-        self.mix_lbl.configure(text=tr("本次采集 %d 条　视频 %d ／ 图文 %d%s") % (n, v, im, rng))
+        if self.mix_lbl is not None:
+            self.mix_lbl.configure(text=tr("本次采集 %d 条　视频 %d ／ 图文 %d%s")
+                                   % (n, v, im, rng))
         if self.secuid:
             done = self.store.count(self.secuid, list(self.items.keys())) if n else self.store.count(self.secuid)
             self.done_lbl.configure(text=tr("该号本地已记录 %d 条") % done)
+
+    def _refresh_stat_bili(self):
+        """B 站：只报「列表里这些视频一共下过多少集」"""
+        try:
+            total = sum(self.store.count("bili:" + a["ident"]) for a in self.bili_items)
+        except Exception:
+            total = 0
+        try:
+            self.done_lbl.configure(text=tr("本地已记录 %d 个") % total)
+        except Exception:
+            pass
 
     def _refresh_stat_xm(self):
         """喜马拉雅：不显示视频/图文配比，只报「列表里这些专辑一共下过多少集」"""
@@ -2366,6 +2446,9 @@ class App:
         if self.source == "xm":
             self._export_albums()
             return
+        if self.source == "bili":
+            self.export_bili()
+            return
         if not self.accounts:
             messagebox.showinfo(tr("列表是空的"), tr("先加几个账号再导出。"))
             return
@@ -2431,6 +2514,9 @@ class App:
         if self.source == "xm":
             self.add_albums(text)
             return
+        if self.source == "bili":
+            self.add_bili(text)
+            return
         if not text:
             messagebox.showinfo(tr("提示"), tr("先粘一个主页链接，或者直接打 Douyin 号 / 昵称。"))
             return
@@ -2460,13 +2546,389 @@ class App:
     # ================= 喜马拉雅：专辑列表 =================
     def switch_source(self, src):
         """换内容源：整体重画一次，输入框、日期、目录这些都留着"""
-        src = "xm" if src == "xm" else "douyin"
+        src = src if src in ("douyin", "xm", "bili") else "douyin"
         if src == self.source:
             return
         self.source = src
         save_prefs(source=src)
         self._drop_status = True          # 换源时状态文字重新算，别沿用上一个源的
         self._rebuild_ui()
+
+    # ================= B 站：视频 / 多 P / 合集 =================
+    def _bili_file(self):
+        return os.path.join(app_dir(), "B站列表.json")
+
+    def _save_bili(self):
+        try:
+            with open(self._bili_file(), "w", encoding="utf-8") as f:
+                json.dump(self.bili_items, f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+
+    def _load_bili(self):
+        try:
+            with open(self._bili_file(), "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, list):
+                self.bili_items = [a for a in d
+                                   if isinstance(a, dict) and a.get("ident")]
+        except Exception:
+            pass
+
+    def _bili_fmt_update(self):
+        """列表下面那行格式说明，跟着「存什么」换"""
+        lbl = getattr(self, "_bili_fmt_lbl", None)
+        if lbl is None:
+            return
+        try:
+            if self.bili_kind_var.get() == "video":
+                lbl.configure(text=tr("格式：MP4 · 整段单文件，含音轨"))
+            else:
+                lbl.configure(text=tr("格式：M4A · 原样保存，不转码"))
+        except Exception:
+            pass
+
+    def _bili_kind_changed(self):
+        """"存什么"换了：先记住上一档的选择，再重画音质 / 画质那一行"""
+        try:
+            self._bili_q[self._bili_kind] = int(self.bili_q_var.get())
+        except Exception:
+            pass
+        kind = self.bili_kind_var.get()
+        self._bili_kind = kind
+        self.bili_q_var.set(str(self._bili_q.get(
+            kind, 192 if kind == "audio" else 720)))
+        self._bili_quality_fill()
+        self._bili_fmt_update()
+
+    def _bili_quality_fill(self):
+        """音质 / 画质单选：音频三档（64 / 132 / 192），视频两档（720P / 360P）
+
+        视频只摆两档是有实测依据的：整段 mp4 那条通道给到 720P 就到底了，
+        要 480P 只能走分离流，那就得 ffmpeg 合并 —— 本版不带 ffmpeg。
+        摆一个选不到东西的档位比不摆更糟，所以不摆。
+        """
+        row = getattr(self, "_bili_q_row", None)
+        if row is None:
+            return
+        try:
+            kids = list(row.winfo_children())
+        except Exception:
+            return                      # 窗口已经跟着换源销毁了，没什么可画的
+        for w in kids:
+            try:
+                w.destroy()
+            except Exception:
+                pass
+        kind = self.bili_kind_var.get()
+        if kind == "audio":
+            tk.Label(row, text=tr("音质"), bg=PANEL, fg=MUTED,
+                     font=FONT_S).pack(side="left")
+            for kb in (64, 132, 192):
+                tk.Radiobutton(row, text="%dK" % kb, variable=self.bili_q_var,
+                               value=str(kb), command=self._bili_fmt_update,
+                               bg=PANEL, fg=FG, selectcolor=PANEL2,
+                               activebackground=PANEL, activeforeground=CYAN,
+                               font=FONT_S, bd=0,
+                               highlightthickness=0).pack(side="left", padx=(6, 0))
+            tk.Label(row, text=tr("132K 够听，192K 留着听音乐"), bg=PANEL, fg=MUTED,
+                     font=FONT_S).pack(side="left", padx=6)
+        else:
+            tk.Label(row, text=tr("画质"), bg=PANEL, fg=MUTED,
+                     font=FONT_S).pack(side="left")
+            for q, txt in ((720, "720P"), (360, "360P")):
+                tk.Radiobutton(row, text=txt, variable=self.bili_q_var,
+                               value=str(q), command=self._bili_fmt_update,
+                               bg=PANEL, fg=FG, selectcolor=PANEL2,
+                               activebackground=PANEL, activeforeground=CYAN,
+                               font=FONT_S, bd=0,
+                               highlightthickness=0).pack(side="left", padx=(6, 0))
+            tk.Label(row, text=tr("整段 mp4，自带音轨"), bg=PANEL, fg=MUTED,
+                     font=FONT_S).pack(side="left", padx=6)
+        self._bili_fmt_update()
+
+    def _bili_ident_of(self, it):
+        """parse_inputs 的一条 → 统一的标识（BVxxx / av12345）"""
+        if it.get("short"):
+            return bl.resolve_short(it["short"])
+        if it.get("bvid"):
+            return it["bvid"]
+        if it.get("aid"):
+            return "av" + str(it["aid"])
+        return ""
+
+    def _bili_view(self, ident):
+        if ident.startswith("BV"):
+            return bl.view(bvid=ident)
+        return bl.view(aid=ident[2:])
+
+    def add_bili(self, text):
+        """一次粘一个或一堆：链接 / BV / av / 短链都认，重复的自动跳过"""
+        text = (text or "").strip()
+        if not text:
+            messagebox.showinfo(tr("提示"),
+                                tr("先粘一个 B 站视频链接，或者直接打 BV 号（如 BV1GJ411x7h7）。"))
+            return
+        got = bl.parse_inputs(text)
+        if not got:
+            self.log(tr("这一条里没认出 B 站视频：%s") % text[:60])
+            self.log(tr("粘视频链接、BV 号、av 号或 b23.tv 短链都行"))
+            return
+        self.url_var.set("")
+        self.btn_add.configure(state="disabled")
+        self.set_status(tr("正在读取视频信息…"), ORANGE, True)
+        threading.Thread(target=self._bili_add_thread, args=(got,), daemon=True).start()
+
+    def _bili_add_thread(self, got):
+        added = 0
+        try:
+            for it in got:
+                if self.stop_flag:
+                    break
+                ident = self._bili_ident_of(it)
+                if not ident:
+                    self.log(tr("这条链接打不开：%s") % (it.get("short") or "?"))
+                    continue
+                if any(a.get("ident") == ident for a in self.bili_items):
+                    continue
+                try:
+                    v = self._bili_view(ident)
+                except RuntimeError as e:
+                    self.log(tr("%s 读不到：%s") % (ident, e))
+                    continue
+                why = bl.paid_reason(v)
+                if why:
+                    self.log(tr("《%s》：%s，跳过")
+                             % ((v.get("title") or ident)[:30], why))
+                    continue
+                eps, title = bl.expand(v)
+                if (v.get("ugc_season") or {}).get("sections"):
+                    kind = tr("合集")
+                elif len(v.get("pages") or []) > 1:
+                    kind = tr("多 P")
+                else:
+                    kind = tr("单个")
+                self.bili_items.append({"ident": ident, "title": title,
+                                        "n": len(eps), "kind": kind})
+                added += 1
+                _sp = bl.span(eps)
+                self.log(tr("已加入：《%s》%s %s %d 集")
+                         % (title[:40], kind, _sp, len(eps)))
+                self.ui(self.refresh_accounts)
+        except Exception as e:
+            self.log(tr("批量添加出错：%s") % e)
+        finally:
+            self._save_bili()
+            self.ui(lambda: self.btn_add.configure(state="normal"))
+            self.ui(self.refresh_stat)
+            if added:
+                self.set_status(tr("已添加 %d 个") % added, GREEN)
+            else:
+                self.set_status(tr("一个也没加进来"), RED)
+
+    def import_bili(self):
+        p = filedialog.askopenfilename(
+            title=tr("选择 B 站链接清单"),
+            filetypes=[(tr("文本文件"), "*.txt"), (tr("所有文件"), "*.*")])
+        if not p:
+            return
+        try:
+            with open(p, "r", encoding="utf-8", errors="replace") as f:
+                txt = f.read()
+        except Exception as e:
+            messagebox.showerror(tr("读不了这个文件"), str(e))
+            return
+        self.add_bili(txt)
+
+    def export_bili(self):
+        if not self.bili_items:
+            messagebox.showinfo(tr("列表是空的"), tr("先加几个视频再导出。"))
+            return
+        p = filedialog.asksaveasfilename(
+            title=tr("导出 B 站清单"), defaultextension=".txt",
+            initialfile=tr("Bilibili-视频清单.txt"),
+            filetypes=[(tr("文本文件"), "*.txt"), ("Markdown", "*.md")])
+        if not p:
+            return
+        is_md = p.lower().endswith(".md")
+        lines = [tr("# B 站视频清单"), ""] if is_md else [tr("B 站视频清单"), ""]
+        for i, a in enumerate(self.bili_items, 1):
+            ident = a.get("ident") or ""
+            url = "https://www.bilibili.com/video/%s/" % ident
+            head = a.get("title") or (tr("视频 %d") % i)
+            lines.append(("- [%s](%s)" % (head, url)) if is_md
+                         else ("%s  %s" % (head, url)))
+        try:
+            with open(p, "w", encoding="utf-8-sig") as f:
+                f.write("\n".join(lines) + "\n")
+            self.log(tr("已导出 %d 条到 %s") % (len(self.bili_items), p))
+        except Exception as e:
+            messagebox.showerror(tr("写不了这个文件"), str(e))
+
+    def _open_bili_sel(self, _ev=None):
+        """双击列表 / 点「打开视频页」：用系统浏览器打开核对一眼"""
+        if self.source != "bili":
+            return
+        ident = ""
+        sel = list(self.acc_list.curselection())
+        if sel:
+            try:
+                ident = self.bili_items[sel[0]].get("ident") or ""
+            except Exception:
+                ident = ""
+        if not ident:
+            got = bl.parse_inputs(self.url_var.get())
+            if got:
+                ident = self._bili_ident_of(got[0])
+        if not ident:
+            self.log(tr("先在列表里选一个视频，或者在上面的框里粘链接"))
+            return
+        self._open_url("https://www.bilibili.com/video/%s/" % ident)
+
+    def _start_bili_batch(self):
+        if not self.bili_items:
+            messagebox.showinfo(tr("还没加视频"),
+                                tr("先在 ① 里添加要下载的视频或合集。\n\n"
+                                   "粘视频链接、BV 号，或 b23.tv 短链都行。"))
+            return
+        d = (self.dir_var.get() or "").strip() or self.download_dir
+        if not os.path.isdir(d):
+            try:
+                os.makedirs(d, exist_ok=True)
+            except Exception as e:
+                messagebox.showerror(tr("目录不可用"), str(e))
+                return
+        if not parse_date_ok(self.from_var.get(), False)[1]:
+            messagebox.showwarning(tr("日期格式"),
+                                   tr("起始日期看不懂。可以写 2026、2026-12、2026-12-13、"
+                                      "2026-12-13 17:05，或者留空表示不限"))
+            return
+        if not parse_date_ok(self.to_var.get(), True)[1]:
+            messagebox.showwarning(tr("日期格式"),
+                                   tr("结束日期看不懂。可以写 2026、2026-12、2026-12-13、"
+                                      "2026-12-13 17:05，或者留空表示不限"))
+            return
+
+        self.busy = True
+        self.stop_flag = False
+        self.btn_go.configure(state="disabled")
+        self.btn_stop.configure(state="normal")
+        self.btn_add.configure(state="disabled")
+        self.set_status(tr("开始处理 %d 个视频…") % len(self.bili_items), CYAN, True)
+        self.log("")
+        self.log(tr("======== 开始下载 %d 个视频 / 合集 ========") % len(self.bili_items))
+        threading.Thread(target=self._bili_batch_thread, daemon=True).start()
+
+    def _bili_batch_thread(self):
+        ok_sum = 0
+        fail_sum = 0
+        try:
+            total = len(self.bili_items)
+            for i, it in enumerate(list(self.bili_items)):
+                if self.stop_flag:
+                    self.log(tr("已停止，剩下的不再处理"))
+                    break
+                ident = it.get("ident") or ""
+                self.log("")
+                self.log("——— [%d/%d] %s ———" % (i + 1, total,
+                                                it.get("title") or ident))
+                self.ui(lambda i=i: self.set_status(
+                    tr("第 %d/%d 个") % (i + 1, total), CYAN, True))
+                try:
+                    v = self._bili_view(ident)
+                except RuntimeError as e:
+                    self.log(tr("读不到这个视频：%s") % e)
+                    fail_sum += 1
+                    continue
+                why = bl.paid_reason(v)
+                if why:
+                    self.log(tr("%s，跳过") % why)
+                    continue
+                eps, title = bl.expand(v)
+                if title and title != it.get("title"):
+                    it["title"] = title
+                    self.ui(self.refresh_accounts)
+                _sp = bl.span(eps)
+                if _sp:
+                    self.log(tr("《%s》：共 %d 集（%s）") % (title, len(eps), _sp))
+                else:
+                    self.log(tr("《%s》：共 %d 集") % (title, len(eps)))
+                if not eps:
+                    self.log(tr("这个视频里没有可下载的内容"))
+                    continue
+                jobs, stat, base = self._bili_make_jobs(eps, title, ident)
+                if stat.get("paid"):
+                    self.log(tr("有 %d 集是付费 / 充电专属，没下") % stat["paid"])
+                if stat.get("failed"):
+                    self.log(tr("有 %d 集取不到地址，没下") % stat["failed"])
+                if not jobs:
+                    self.log(tr("没有需要下载的：日期范围外 %d 集、下过 %d 集")
+                             % (stat["dated_out"], stat["skipped_done"]))
+                    continue
+                self.log(tr("待下载 %d 集，开始") % len(jobs))
+                ok, fail = self._bili_download(jobs)
+                ok_sum += ok
+                fail_sum += fail
+                self.log(tr("[%d/%d] 完成：成功 %d，失败 %d") % (i + 1, total, ok, fail))
+        except Exception as e:
+            self.log(tr("批量下载出错：%s") % e)
+        finally:
+            self._save_bili()
+            self.busy = False
+            self.ui(lambda: self.btn_go.configure(state="normal"))
+            self.ui(lambda: self.btn_stop.configure(state="disabled"))
+            self.ui(lambda: self.btn_add.configure(state="normal"))
+            self.ui(self._upd_retry_btn)
+            self.ui(self.refresh_stat)
+            if ok_sum or fail_sum:
+                self.log("")
+                self.log(tr("======== 全部结束：成功 %d，失败 %d ========") % (ok_sum, fail_sum))
+                self.ui(lambda: self.set_status(tr("全部完成"), GREEN))
+
+    def _bili_make_jobs(self, eps, title, ident):
+        d = (self.dir_var.get() or "").strip() or self.download_dir
+        from_ts = parse_date(self.from_var.get(), False)
+        to_ts = parse_date(self.to_var.get(), True)
+        kind = self.bili_kind_var.get()
+        try:
+            q = int(self.bili_q_var.get())
+        except Exception:
+            q = 192 if kind == "audio" else 720
+        self._bili_q[kind] = q
+        guess = os.path.join(d, "B站")
+        if len(eps) > 1:
+            guess = os.path.join(guess, clean(title or "B站", 40))
+        jobs, stat, base = bl.build_jobs(
+            eps, d, title, "bili:" + ident, mode=kind, quality=q,
+            date_from=from_ts, date_to=to_ts,
+            skip_done=self.store if self.skip_var.get() else None,
+            present=present_tails(guess),
+            by_month=self.month_var.get(), log=self.log,
+            stop=lambda: self.stop_flag)
+        self._cur_base = base
+        return jobs, stat, base
+
+    def _bili_download(self, jobs):
+        conf = {"slow": (1, 1.6), "standard": (2, 0.8),
+                "fast": (3, 0.15)}.get(self.pace_var.get(), (2, 0.8))
+        n = max(1, len(jobs))
+        self.ui(lambda: (self.prog.set(0),
+                         self.prog_lbl.configure(text="0 / %d" % n)))
+        dl = Downloader(concurrency=conf[0], interval=conf[1],
+                        on_progress=self._on_dl, on_item_done=self._on_item_done,
+                        log=self.log, on_fail=self._on_fail,
+                        referer="https://www.bilibili.com/")
+        self.downloader = dl
+        ok, fail = dl.run(jobs)
+        if fail and not self.stop_flag:
+            again = list(dl.failed_jobs)
+            self.log(tr("有 %d 个没下来，自动再试一遍…") % fail)
+            ok2, fail2 = dl.run(again)
+            ok, fail = ok + ok2, fail2
+        self.store.save()
+        self.failq.save()
+        self.pending_failed = list(dl.failed_jobs)
+        return ok, fail
 
     def _xm_file(self):
         return os.path.join(app_dir(), "专辑列表.json")
@@ -2793,6 +3255,18 @@ class App:
 
     def refresh_accounts(self):
         self.acc_list.delete(0, "end")
+        if self.source == "bili":
+            for i, a in enumerate(self.bili_items):
+                name = a.get("title") or tr("（待取名）")
+                tail = ""
+                if a.get("n"):
+                    tail += " · " + tr("%d 集") % int(a["n"])
+                if a.get("kind"):
+                    tail += " · " + a["kind"]
+                self.acc_list.insert("end", "  %d. %s%s　%s"
+                                     % (i + 1, name, tail, a.get("ident") or "?"))
+            self.acc_cnt.configure(text=tr("共 %d 个视频 / 合集") % len(self.bili_items))
+            return
         if self.source == "xm":
             for i, a in enumerate(self.xm_albums):
                 name = a.get("title") or tr("（待取名）")
@@ -2819,7 +3293,8 @@ class App:
         if not sel:
             messagebox.showinfo(tr("提示"), tr("先在列表里点一下要删的（按住 Ctrl 可以多选）。"))
             return
-        src = self.xm_albums if self.source == "xm" else self.accounts
+        src = (self.bili_items if self.source == "bili"
+               else (self.xm_albums if self.source == "xm" else self.accounts))
         for i in reversed(sel):
             if 0 <= i < len(src):
                 gone = src.pop(i)
@@ -2830,7 +3305,8 @@ class App:
         self._save_accounts()
 
     def clear_accounts(self):
-        src = self.xm_albums if self.source == "xm" else self.accounts
+        src = (self.bili_items if self.source == "bili"
+               else (self.xm_albums if self.source == "xm" else self.accounts))
         if not src:
             return
         if not messagebox.askokcancel(
@@ -2840,6 +3316,8 @@ class App:
             return
         if self.source == "xm":
             self.xm_albums = []
+        elif self.source == "bili":
+            self.bili_items = []
         else:
             self.accounts = []
         self.refresh_accounts()
@@ -3136,6 +3614,9 @@ class App:
             return
         if self.source == "xm":
             self._start_xm_batch()
+            return
+        if self.source == "bili":
+            self._start_bili_batch()
             return
         if not self.accounts:
             messagebox.showinfo(tr("还没加账号"), tr("先在 ① 里添加要备份的账号。\n\n"
@@ -3535,7 +4016,8 @@ class App:
             self.dir_var.set(d)
 
     def open_dir(self):
-        sub = "喜马拉雅" if self.source == "xm" else "抖音备份"
+        sub = ("B站" if self.source == "bili"
+               else ("喜马拉雅" if self.source == "xm" else "抖音备份"))
         d = os.path.join(self.dir_var.get() or self.download_dir, sub)
         if not os.path.isdir(d):
             d = self.dir_var.get() or self.download_dir
@@ -3645,6 +4127,8 @@ class App:
                 ok = (path == "/lalan-journal" or path.startswith("/lalan-journal/")
                       or path == "/podcatcher962" or path.startswith("/podcatcher962/"))
             elif host in ("lalan-journal.github.io", "podcatcher962.github.io"):
+                ok = True
+            elif host in ("www.bilibili.com", "bilibili.com") and path.startswith("/video/"):
                 ok = True
         if not ok:
             self.log(tr("已拦下不在名单里的地址：%s") % url)
@@ -3788,6 +4272,7 @@ class App:
             self.meta.save(force=True)
             self.failq.save()
             self.vault.save()
+            self._save_bili()
         except Exception:
             pass
         self.root.destroy()
@@ -3970,6 +4455,21 @@ def _selfcheck():
             out.append("himalaya feed 失败 %s: %s" % (type(e).__name__, e))
     except Exception as e:
         out.append("himalaya 模块失败 %s: %s" % (type(e).__name__, e))
+
+    # ④b B 站引擎：第三个内容源，打包时最容易漏的就是这种函数内 import 的模块
+    try:
+        from engine import bilibili as _bl
+        _ids = _bl.parse_inputs("BV1GJ411x7h7 av80433022 https://b23.tv/abcDef")
+        out.append("bilibili 模块 ok，认输入 %d 条" % len(_ids))
+        if "bili" in sys.argv:            # --selfcheck bili：真连一次，四步全走
+            for _ln in _bl.selfcheck():
+                out.append("bilibili " + _ln)
+        else:
+            _v = _bl.view("BV1GJ411x7h7")
+            _eps, _tt = _bl.expand(_v)
+            out.append("bilibili view ok：《%s》%d 条" % ((_tt or "")[:16], len(_eps)))
+    except Exception as e:
+        out.append("bilibili 失败 %s: %s" % (type(e).__name__, e))
 
     # ④ tkinter 能不能建根
     try:
