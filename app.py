@@ -31,7 +31,7 @@ from engine.vault import Vault
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.4.1"
+VERSION = "2.4.2"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
