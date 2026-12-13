@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Heronry —— 桌面内容备份器
+Heronry —— 抖音 / 喜马拉雅 下载器
 采集指定账号的公开作品（视频 / 图文），按日期范围下载到本地，自动跳过已下载的。
 内核使用系统自带 Edge（独立配置目录），不碰平台签名算法，全部本地运行。
 只有点「检查更新」时才发一次 GET，不带标识、不传内容。
@@ -23,13 +23,14 @@ from engine.collector import Collector
 from engine.downloader import (Downloader, build_jobs, clean, default_download_dir,
                                present_tails)
 from engine.failq import FailQueue
+from engine import himalaya as xm
 from engine.meta import Meta
 from engine.store import Store, app_dir
 from engine.vault import Vault
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.2.2"
+VERSION = "2.3.2"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
@@ -96,7 +97,7 @@ def load_prefs():
     return {"theme": theme, "lang": lang}
 
 
-def save_prefs(theme=None, lang=None):
+def save_prefs(theme=None, lang=None, source=None):
     """只改传进来的那项，别把另一项冲掉"""
     cur = {}
     try:
@@ -110,6 +111,8 @@ def save_prefs(theme=None, lang=None):
         cur["theme"] = theme
     if lang:
         cur["lang"] = lang
+    if source:
+        cur["source"] = source
     try:
         with open(_pref_file(), "w", encoding="utf-8") as f:
             json.dump(cur, f, ensure_ascii=False, indent=1)
@@ -140,19 +143,66 @@ def _ds(ts):
         return ""
 
 
-def parse_date(s, end=False):
-    s = (s or "").strip().replace("/", "-").replace(".", "-")
-    if not s:
-        return 0
-    m = re.match(r"^(\d{4})-(\d{1,2})-(\d{1,2})$", s)
+_MDAYS = (31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+
+
+def _dim(year, month):
+    """这个月有多少天"""
+    if month == 2 and (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)):
+        return 29
+    return _MDAYS[month - 1]
+
+
+def parse_date_ok(s, end=False):
+    """把用户填的日期解析成时间戳，返回 (时间戳, 是否合法)
+
+    认这几种写法（都算合法）：
+        2026            → 整年
+        2026-12         → 整月
+        2026-12-13      → 整天
+        2026-12-13 17:05   2026/12/13 17:05   2026年12月13日 17:05
+    留空 → (0, True)，0 就是「不限」。
+    写错了 → (0, False)，调用方据此提示，不会把错字悄悄当成不限。
+    """
+    t = (s or "").strip()
+    if not t:
+        return 0, True
+    t = (t.replace("/", "-").replace(".", "-")
+          .replace("年", "-").replace("月", "-").replace("日", " "))
+    t = re.sub(r"[\sT]+", " ", t).strip().strip("-").strip()
+    m = re.match(r"^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?"
+                 r"(?:\s+(\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?$", t)
     if not m:
-        return 0
-    y, mo, d = (int(x) for x in m.groups())
+        return 0, False
+    y, mo, d, hh, mi, ss = m.groups()
+    y = int(y)
+    if y < 1970 or y > 2100:
+        return 0, False
+    has_mo, has_d = mo is not None, d is not None
+    mo = int(mo) if has_mo else (12 if end else 1)
+    if not 1 <= mo <= 12:
+        return 0, False
+    d = int(d) if has_d else (_dim(y, mo) if end else 1)
+    if not 1 <= d <= _dim(y, mo):
+        return 0, False
+    if hh is None:
+        hh, mi, ss = (23, 59, 59) if end else (0, 0, 0)
+    else:
+        hh = int(hh)
+        mi = int(mi or 0)
+        ss = int(ss) if ss is not None else (59 if end else 0)
+        if not (0 <= hh <= 23 and 0 <= mi <= 59 and 0 <= ss <= 59):
+            return 0, False
     try:
-        return int(time.mktime((y, mo, d, 23 if end else 0, 59 if end else 0,
-                                59 if end else 0, 0, 0, -1)))
+        return int(time.mktime((y, mo, d, hh, mi, ss, 0, 0, -1))), True
     except Exception:
-        return 0
+        return 0, False
+
+
+def parse_date(s, end=False):
+    """留空或写错都返回 0（＝不限）；要区分这两种情况用 parse_date_ok()"""
+    ts, _ok = parse_date_ok(s, end)
+    return ts
 
 
 def extract_url(text):
@@ -168,6 +218,219 @@ def extract_url(text):
 
 # 一次粘多个账号时的分隔符：中英文逗号、顿号、分号、换行都用
 SPLIT_RE = re.compile(r"[，,、;；\n\r]+")
+
+
+class DatePicker(tk.Toplevel):
+    """点日期框旁边的小箭头弹出来的选择器
+
+    · 年 / 月 / 日 / 时 / 分 五档，每档都能留「不限」
+    · 从左边开始留空，右边选了也没意义 —— 下方实时预览会告诉你会写成什么
+    · 选完只是把字符串写回输入框，跟手打完全等价，随时可以再手改
+    """
+
+    BACK_YEARS = 20          # 往前列多少年（喜马拉雅 2012 年就有节目）
+
+    def __init__(self, master, var, widget, on_close=None):
+        super().__init__(master)
+        self.withdraw()
+        self.var = var
+        self.on_close = on_close
+        self.overrideredirect(True)          # 不要标题栏，做成贴着输入框的小浮层
+        self.configure(bg=LINE)
+        self._v = {k: tk.StringVar(value=tr("不限"))
+                   for k in ("y", "mo", "d", "h", "mi")}
+        self._mb = {}
+        self._menus = {}
+        self._build()
+        self._load(var.get() or "")
+        self._place(widget)
+        self.deiconify()
+        try:
+            self.lift()
+            self.focus_force()
+        except Exception:
+            pass
+        self.bind("<Escape>", lambda e: self.close())
+
+    # ---------- 界面 ----------
+    def _build(self):
+        box = tk.Frame(self, bg=PANEL, padx=10, pady=9)
+        box.pack(padx=1, pady=1)
+
+        grid = tk.Frame(box, bg=PANEL)
+        grid.pack()
+        cols = (("年", "y", 6), ("月", "mo", 4), ("日", "d", 4),
+                ("时", "h", 4), ("分", "mi", 4))
+        for i, (label, key, w) in enumerate(cols):
+            tk.Label(grid, text=tr(label), bg=PANEL, fg=MUTED,
+                     font=FONT_S).grid(row=0, column=i, sticky="w", padx=(0 if i == 0 else 6, 0))
+            self._drop(grid, key, w).grid(row=1, column=i, sticky="ew",
+                                          padx=(0 if i == 0 else 6, 0), pady=(2, 0))
+
+        self._prev = tk.Label(box, text="", bg=PANEL, fg=CYAN, font=FONT_S, anchor="w")
+        self._prev.pack(fill="x", pady=(8, 0))
+
+        brow = tk.Frame(box, bg=PANEL)
+        brow.pack(fill="x", pady=(7, 0))
+        for txt, cmd in ((tr("不限"), self._clear), (tr("今天"), self._today)):
+            tk.Button(brow, text=txt, command=cmd, bg=BTN, fg=FG, font=FONT_S,
+                      relief="flat", bd=0, padx=10, pady=3, cursor="hand2",
+                      activebackground=PANEL2, activeforeground=CYAN,
+                      highlightthickness=0).pack(side="left", padx=(0, 6))
+        tk.Button(brow, text=tr("确定"), command=self._ok, bg=BTN, fg=CYAN,
+                  font=FONT_S, relief="flat", bd=0, padx=14, pady=3, cursor="hand2",
+                  activebackground=PANEL2, activeforeground=HOVER,
+                  highlightthickness=0).pack(side="right")
+
+    def _drop(self, parent, key, width):
+        """一个下拉：Menubutton + Menu，颜色完全跟着主题走"""
+        mb = tk.Menubutton(parent, textvariable=self._v[key], bg=PANEL2, fg=FG,
+                           font=FONT_S, relief="flat", bd=0, width=width,
+                           anchor="w", padx=5, pady=3, cursor="hand2",
+                           activebackground=BTN, activeforeground=CYAN,
+                           highlightthickness=1, highlightbackground=LINE,
+                           direction="below", indicatoron=True)
+        m = tk.Menu(mb, tearoff=0, bg=PANEL2, fg=FG, font=FONT_S,
+                    activebackground=CYAN, activeforeground=BG, bd=0)
+        mb["menu"] = m
+        self._mb[key] = mb
+        self._menus[key] = m
+        self._fill(key)
+        return mb
+
+    def _values(self, key):
+        now = time.localtime()
+        if key == "y":
+            ys = list(range(now.tm_year, now.tm_year - self.BACK_YEARS, -1))
+            return [tr("不限")] + [str(y) for y in ys]
+        if key == "mo":
+            return [tr("不限")] + ["%02d" % i for i in range(1, 13)]
+        if key == "d":
+            return [tr("不限")] + ["%02d" % i for i in range(1, self._days() + 1)]
+        if key == "h":
+            return [tr("不限")] + ["%02d" % i for i in range(0, 24)]
+        return [tr("不限")] + ["%02d" % i for i in range(0, 60)]
+
+    def _days(self):
+        """当前选中的年月有几天；年月都没选就按 31 天列，确定时再校验"""
+        y, mo = self._v["y"].get(), self._v["mo"].get()
+        try:
+            if mo != tr("不限"):
+                return _dim(int(y), int(mo))
+        except Exception:
+            pass
+        return 31
+
+    def _fill(self, key):
+        m = self._menus[key]
+        m.delete(0, "end")
+        cur = self._v[key].get()
+        vals = self._values(key)
+        for v in vals:
+            m.add_command(label=v, command=(lambda k=key, x=v: self._set(k, x)))
+        if cur not in vals:
+            self._v[key].set(vals[0])
+
+    def _set(self, key, val):
+        self._v[key].set(val)
+        if key in ("y", "mo"):        # 换了年月，日的范围跟着变（2 月只有 28 天）
+            self._fill("d")
+        self._preview()
+
+    def _clear(self):
+        for k in self._v:
+            self._v[k].set(tr("不限"))
+        self._fill("d")
+        self._preview()
+
+    def _today(self):
+        now = time.localtime()
+        self._v["y"].set(str(now.tm_year))
+        self._v["mo"].set("%02d" % now.tm_mon)
+        self._fill("d")
+        self._v["d"].set("%02d" % now.tm_mday)
+        self._v["h"].set(tr("不限"))
+        self._v["mi"].set(tr("不限"))
+        self._preview()
+
+    # ---------- 组装 ----------
+    def _text(self):
+        N = tr("不限")
+        y = self._v["y"].get()
+        if y == N:
+            return ""
+        out = y
+        mo = self._v["mo"].get()
+        if mo == N:
+            return out
+        out += "-" + mo
+        d = self._v["d"].get()
+        if d == N:
+            return out
+        out += "-" + d
+        h = self._v["h"].get()
+        if h != N:
+            mi = self._v["mi"].get()
+            out += " %s:%s" % (h, "00" if mi == N else mi)
+        return out
+
+    def _preview(self):
+        t = self._text()
+        self._prev.configure(text=tr("结果：%s（留空＝不限）") % (t or tr("不限")),
+                             fg=CYAN if t else MUTED)
+
+    def _load(self, text):
+        """把输入框里已有的字符串读回下拉，方便在原有基础上改"""
+        N = tr("不限")
+        t = (text or "").strip()
+        t = (t.replace("/", "-").replace(".", "-")
+              .replace("年", "-").replace("月", "-").replace("日", " "))
+        t = re.sub(r"[\sT]+", " ", t).strip().strip("-").strip()
+        m = re.match(r"^(\d{4})(?:-(\d{1,2}))?(?:-(\d{1,2}))?"
+                     r"(?:\s+(\d{1,2}):(\d{1,2}))?$", t)
+        if m:
+            y, mo, d, hh, mi = m.groups()
+            self._v["y"].set(y)
+            self._v["mo"].set("%02d" % int(mo) if mo else N)
+            self._fill("d")
+            self._v["d"].set("%02d" % int(d) if d else N)
+            self._v["h"].set("%02d" % int(hh) if hh else N)
+            self._v["mi"].set("%02d" % int(mi) if mi else N)
+        self._preview()
+
+    # ---------- 收尾 ----------
+    def _ok(self):
+        self.var.set(self._text())
+        self.close()
+
+    def close(self):
+        try:
+            if self.on_close:
+                self.on_close()
+        except Exception:
+            pass
+        try:
+            self.destroy()
+        except Exception:
+            pass
+
+    def _place(self, widget):
+        self.update_idletasks()
+        try:
+            x = widget.winfo_rootx()
+            y = widget.winfo_rooty() + widget.winfo_height() + 3
+        except Exception:
+            x = y = 200
+        w, h = self.winfo_reqwidth(), self.winfo_reqheight()
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        if x + w > sw - 8:
+            x = max(0, sw - 8 - w)
+        if y + h > sh - 48:                     # 下面放不下就翻到上面去
+            try:
+                y = widget.winfo_rooty() - h - 3
+            except Exception:
+                y = max(0, sh - 48 - h)
+        self.geometry("+%d+%d" % (max(0, x), max(0, y)))
 
 
 class UserPicker(tk.Toplevel):
@@ -860,6 +1123,162 @@ class Bar(tk.Frame):
             pass
 
 
+def _scroll_host(win, width, padx, pady):
+    """给长文案窗口（关于 / 免责）装一层可滚动主体
+
+    窗口高度按内容算，但不超过屏幕；放不下时右侧才出现滚动条，
+    这样 1366×768 的笔记本上底部的按钮也点得到。
+    """
+    host = tk.Frame(win, bg=BG)
+    host.pack(fill="both", expand=True)
+    host.rowconfigure(0, weight=1)
+    host.columnconfigure(0, weight=1)
+
+    cv = tk.Canvas(host, bg=BG, highlightthickness=0, bd=0, takefocus=0,
+                   width=width, height=10)
+    cv.grid(row=0, column=0, sticky="nsew")
+    sb = ttk.Scrollbar(host, orient="vertical", command=cv.yview,
+                       style="Dark.Vertical.TScrollbar")
+    sb.grid(row=0, column=1, sticky="ns")
+    sb.grid_remove()
+
+    def _set(first, last):
+        try:
+            if float(first) <= 0.0 and float(last) >= 1.0:
+                sb.grid_remove()
+            else:
+                sb.grid()
+        except Exception:
+            pass
+        try:
+            sb.set(first, last)
+        except Exception:
+            pass
+
+    cv.configure(yscrollcommand=_set)
+    body = tk.Frame(cv, bg=BG)
+    wid = cv.create_window((0, 0), window=body, anchor="nw")
+    cv.bind("<Configure>", lambda e: cv.itemconfigure(wid, width=e.width))
+    body.bind("<Configure>",
+              lambda e: cv.configure(scrollregion=(0, 0, e.width, e.height)))
+    win.bind("<MouseWheel>",
+             lambda e: cv.yview_scroll(int(-e.delta / 120), "units"), add="+")
+
+    inner = tk.Frame(body, bg=BG)
+    inner.pack(fill="both", expand=True, padx=padx, pady=pady)
+    win._cv = cv
+    return inner
+
+
+def _fit_window(win, width, min_h=240, keep=130):
+    """按内容定尺寸，同时把窗口摆进屏幕里；返回 (宽, 高)
+
+    尺寸和位置一次算清：等窗口映射出来再量 winfo_height() 会拿到旧值，
+    位置就会算偏，小屏上底部按钮直接掉到屏幕外。
+    """
+    win.update_idletasks()
+    try:
+        box = win._cv.bbox("all")
+        need = (box[3] - box[1]) + 4 if box else min_h
+    except Exception:
+        need = min_h
+    sh, sw = win.winfo_screenheight(), win.winfo_screenwidth()
+    h = max(min_h, min(need, max(min_h, sh - keep)))
+    try:
+        pw = win.master
+        px, py = pw.winfo_rootx(), pw.winfo_rooty()
+        pwid, phei = pw.winfo_width(), pw.winfo_height()
+        x = px + (pwid - width) // 2
+        y = py + max(0, (phei - h) // 3)
+    except Exception:
+        x, y = 80, 80
+    x = max(10, min(x, sw - width - 10))
+    y = max(10, min(y, sh - h - 62))
+    win.geometry("%dx%d+%d+%d" % (width, h, x, y))
+    win._fit = (width, h)
+    return width, h
+
+
+class AlbumPickWindow(tk.Toplevel):
+    """搜到的候选专辑，让用户自己挑（同名靠标题 + 集数 + ID 分辨）"""
+
+    def __init__(self, app, kw, items):
+        tk.Toplevel.__init__(self, app.root)
+        self.app = app
+        self.items = list(items)
+        self.title(tr("搜「%s」的结果") % kw[:24])
+        self.configure(bg=BG)
+        self.transient(app.root)
+
+        body = tk.Frame(self, bg=BG, padx=18, pady=14)
+        body.pack(fill="both", expand=True)
+
+        tk.Label(body, text=tr("选一个要添加的专辑（双击也能加）"),
+                 bg=BG, fg=FG, font=FONT_B, anchor="w").pack(fill="x")
+        tk.Label(body, text=tr("✓ 是能下的；✗ 是会员或没开 RSS，加进来也读不到。ID 用来分辨同名专辑"),
+                 bg=BG, fg=DIM, font=FONT_S, anchor="w",
+                 justify="left", wraplength=700).pack(fill="x", pady=(2, 8))
+
+        wrap = tk.Frame(body, bg=PANEL2, bd=0)
+        wrap.pack(fill="both", expand=True)
+        sb = tk.Scrollbar(wrap, orient="vertical")
+        sb.pack(side="right", fill="y")
+        self.lb = tk.Listbox(wrap, bg=PANEL2, fg=FG, font=FONT,
+                             selectbackground=CYAN, selectforeground=ON_ACCENT,
+                             activestyle="none", bd=0, highlightthickness=0,
+                             exportselection=False,   # 焦点一动就丢选中，必须关掉
+                             yscrollcommand=sb.set, height=min(10, max(4, len(self.items))))
+        self.lb.pack(side="left", fill="both", expand=True, padx=(8, 0), pady=6)
+        sb.configure(command=self.lb.yview)
+
+        for it in self.items:
+            n = it.get("tracks") or 0
+            tail = (tr("%d 集  ") % n) if n else ""
+            if it.get("ok") is False:
+                mark = tr("✗ 会员 / 没开 RSS  ")
+            else:
+                mark = "✓  "
+            self.lb.insert("end", "%s   %s%sID %s"
+                           % ((it.get("title") or "")[:28], mark, tail, it.get("id")))
+        if self.items:
+            self.lb.selection_set(0)
+        self.lb.bind("<Double-Button-1>", lambda _e: self.take())
+
+        row = tk.Frame(body, bg=BG)
+        row.pack(fill="x", pady=(10, 0))
+        app._btn(row, tr("添加选中的"), self.take, "primary").pack(side="left")
+        app._btn(row, tr("全部添加"), self.take_all, "normal").pack(side="left", padx=(8, 0))
+        app._btn(row, tr("取消"), self.destroy, "normal").pack(side="right")
+
+        self.bind("<Escape>", lambda _e: self.destroy())
+        self.bind("<Return>", lambda _e: self.take())
+        self.update_idletasks()
+        w = max(760, self.winfo_reqwidth())
+        h = self.winfo_reqheight()
+        sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+        self.geometry("%dx%d+%d+%d" % (w, min(h, sh - 120),
+                                       (sw - w) // 2, max(40, (sh - min(h, sh - 120)) // 2 - 30)))
+        self.grab_set()
+        self.lb.focus_set()
+        self.lift()
+
+    def take(self):
+        sel = list(self.lb.curselection())
+        if not sel:
+            return
+        ids = [self.items[int(i)].get("id") for i in sel]
+        ids = [i for i in ids if i]
+        self.destroy()
+        if ids:
+            self.app.add_albums("\n".join(ids))
+
+    def take_all(self):
+        ids = [it.get("id") for it in self.items if it.get("id")]
+        self.destroy()
+        if ids:
+            self.app.add_albums("\n".join(ids))
+
+
 class AboutWindow(tk.Toplevel):
     """关于 —— 软件名、版本、仓库、许可，都摆在这儿"""
 
@@ -875,9 +1294,8 @@ class AboutWindow(tk.Toplevel):
         self._upd = tk.StringVar()
         self._new_tag = ""
 
-        pad = tk.Frame(self, bg=BG)
-        pad.pack(fill="both", expand=True, padx=22, pady=18)
-        wrap = self.W - 44
+        pad = _scroll_host(self, self.W - 62, 22, 18)
+        wrap = self.W - 44 - 18      # 右边留出滚动条的位置
 
         head = tk.Frame(pad, bg=BG)
         head.pack(fill="x")
@@ -886,8 +1304,12 @@ class AboutWindow(tk.Toplevel):
         tk.Label(head, text="v%s" % VERSION, bg=BG, fg=MUTED,
                  font=FONT).pack(side="left", padx=(10, 0), pady=(10, 0))
 
-        tk.Label(pad, text=tr("把账号里的公开作品，按日期存到本地。"),
+        tk.Label(pad, text=tr("把公开的作品和播客音频，按日期存到本地。"),
                  bg=BG, fg=FG, font=FONT, anchor="w").pack(fill="x", pady=(6, 0))
+        tk.Label(pad, text=tr("非官方工具 · 由个人开发，与抖音、喜马拉雅及其运营方没有隶属、"
+                             "合作或授权关系；名字里的平台名只说明能处理哪家的内容。"),
+                 bg=BG, fg=MUTED, font=FONT_S, anchor="w", justify="left",
+                 wraplength=wrap).pack(fill="x", pady=(4, 0))
 
         row = tk.Frame(pad, bg=BG)
         row.pack(fill="x", pady=(16, 0))
@@ -917,12 +1339,16 @@ class AboutWindow(tk.Toplevel):
             tk.Label(pad, text=text, bg=BG, fg=fg, font=font, anchor="w",
                      justify="left", wraplength=wrap).pack(fill="x", pady=gap)
 
-        para(tr("把 Douyin 账号主页上公开可见的作品（视频、图文）存到你自己电脑里，"
-             "按日期归档，下过的自动跳过，多账号排队，没下全的会自己补一遍。"), gap=(0, 8))
-        para(tr("平时不联网。只有你点「检查更新」时，程序才发一次 GET 到 "
-             "api.github.com，不带标识、不传任何内容。"), gap=(0, 8))
-        para(tr("采集时用的是系统自带的 Edge，登录状态只存在本机这个目录里。"),
-             gap=(0, 16))
+        para(tr("两个内容源：抖音账号主页上公开的视频、图文；喜马拉雅免费播客专辑的音频。"
+             "都按日期归档，下过的自动跳过，多个账号 / 专辑排队，没下全的会自己补一遍。"
+             "喜马拉雅只读专辑自己的公开 RSS，会员和付费专辑根本没有 Feed，也就抓不到；"
+             "音频原样保存成 M4A，不转码、不损失音质。"), gap=(0, 8))
+        para(tr("抖音源平时不联网。选喜马拉雅时要联网：连 www.ximalaya.com 读专辑的公开 RSS，"
+             "再连音频服务器 xmcdn.com 取文件本身。两处都只读、不带账号、不上传任何内容；"
+             "「检查更新」是唯一一次主动去 api.github.com 的请求，带上软件名与版本号，不带标识。"),
+             gap=(0, 8))
+        para(tr("抖音采集用的是系统自带的 Edge，登录状态只存在本机这个目录里；"
+             "喜马拉雅不用浏览器，也不需要登录。"), gap=(0, 16))
 
         para(tr("许可"), fg=FG, font=FONT_B, gap=(0, 8))
         para(tr("本软件以 MIT 许可发布。欢迎任何人 fork、修改、再分发——包括做成"
@@ -938,20 +1364,20 @@ class AboutWindow(tk.Toplevel):
             self.destroy()
         app._btn(pad, tr("关闭"), _c, "ghost").pack(anchor="e", pady=(22, 2))
 
-        # 挂在主窗右侧偏上，别压住主窗
-        self.update_idletasks()
-        self._center()
+        # 尺寸和位置一次算好（_fit_window 会把窗口夹在屏幕内）
+        _fit_window(self, self.W)
 
     def _center(self):
-        """放在主窗中间偏上，别跑到屏幕角落"""
+        """重新摆一次位置（尺寸沿用 _fit_window 记下的那个）"""
         try:
+            w, h = getattr(self, "_fit", (self.winfo_width(), self.winfo_height()))
             pw = self.app.root
             px, py = pw.winfo_rootx(), pw.winfo_rooty()
-            pwid, phei = pw.winfo_width(), pw.winfo_height()
-            w, h = self.winfo_width(), self.winfo_height()
-            x = max(10, px + (pwid - w) // 2)
-            y = max(10, py + (phei - h) // 3)
-            self.geometry("+%d+%d" % (x, y))
+            x = px + (pw.winfo_width() - w) // 2
+            y = py + max(0, (pw.winfo_height() - h) // 3)
+            x = max(10, min(x, self.winfo_screenwidth() - w - 10))
+            y = max(10, min(y, self.winfo_screenheight() - h - 62))
+            self.geometry("%dx%d+%d+%d" % (w, h, x, y))
         except Exception:
             pass
 
@@ -983,18 +1409,28 @@ class DisclaimerWindow(tk.Toplevel):
         self.resizable(False, False)
         self.transient(app.root)
 
-        pad = tk.Frame(self, bg=BG)
-        pad.pack(fill="both", expand=True, padx=22, pady=18)
-        wrap = self.W - 44
+        pad = _scroll_host(self, self.W - 62, 22, 18)
+        wrap = self.W - 44 - 18      # 右边留出滚动条的位置
 
         tk.Label(pad, text=tr("免责声明"), bg=BG, fg=CYAN, font=FONT_T,
                  anchor="w").pack(fill="x")
         tk.Frame(pad, bg=LINE, height=1).pack(fill="x", pady=(10, 12))
 
+        xm = (getattr(app, "source", "") == "xm")
         items = [
-            (tr("做什么"), tr("把你在浏览器里本来就能看到的公开作品，在你自己的电脑上存一份。")),
+            # 这条放最前面：名字里带平台名，必须把「不是官方」说清楚，也顺带说明白为什么能这么写
+            (tr("非官方工具"),
+             tr("本软件由个人开发，与抖音、喜马拉雅及其运营方没有隶属、合作或授权关系。"
+                "名字里出现平台名称，只是说明能处理哪个平台的内容，不带官方色彩，"
+                "也没有得到平台的认可或推荐。")),
+            (tr("做什么"), tr("把平台上公开可访问的内容，在你自己的电脑上存一份。")),
             (tr("只备份你有权保存的内容"), tr("转载、二次发布、商用，请自己先取得授权。")),
-            (tr("不碰平台"), tr("不破解、不绕过登录、不改动平台上的任何数据；用的是你自己扫码的登录状态。")),
+            (tr("不碰平台"),
+             (tr("不破解、不绕过登录、不改动平台上的任何数据；用的是你自己扫码的登录状态。")
+              if not xm else
+              tr("只读专辑自己的公开 RSS，不登录、不模拟客户端、不碰会员和付费内容。"))),
+            (tr("不提供内容"),
+             tr("软件本身不提供、不托管、不分发任何音视频；下下来的东西只在你自己的硬盘上。")),
             (tr("下载节奏自己节制"), tr("别让平台和作者的服务器多扛额外的压力。")),
             (tr("按原样提供"), tr("软件以 MIT 许可发布，不附带任何形式的担保；使用中产生的后果由使用者承担。")),
         ]
@@ -1012,14 +1448,7 @@ class DisclaimerWindow(tk.Toplevel):
 
         app._btn(pad, tr("关闭"), self.destroy, "ghost").pack(anchor="e", pady=(18, 2))
 
-        self.update_idletasks()
-        try:
-            pw = app.root
-            self.geometry("+%d+%d" % (
-                max(10, pw.winfo_rootx() + (pw.winfo_width() - self.winfo_width()) // 2),
-                max(10, pw.winfo_rooty() + (pw.winfo_height() - self.winfo_height()) // 3)))
-        except Exception:
-            pass
+        _fit_window(self, self.W)
 
 
 class App:
@@ -1039,6 +1468,17 @@ class App:
         self.secuid = ""
         self.nick = ""
         self.accounts = []
+        # 内容源：douyin = 视频/图文，xm = 喜马拉雅公开 RSS（音频）
+        self.source = "douyin"
+        try:
+            with open(_pref_file(), "r", encoding="utf-8") as f:
+                self.source = (json.load(f) or {}).get("source") or "douyin"
+        except Exception:
+            pass
+        if self.source not in ("douyin", "xm"):
+            self.source = "douyin"
+        self.xm_albums = []                    # [{"id","title"}]
+        self._xm_titles = {}                   # 专辑 ID -> 标题（下载时回填列表用）
         self.collecting = False
         self.downloading = False
         self.busy = False
@@ -1052,21 +1492,26 @@ class App:
 
         root.title("%s v%s" % (APP_TITLE, VERSION))
         root.configure(bg=BG)
-        # 高度按屏幕算，别在小屏上把日志区挤没
+        # 高度严格按屏幕可用高度算。笔记本常见 1366×768，1080 屏开 125% / 150%
+        # 缩放后逻辑高度只有 864 / 720 —— 以前那个 max(650, ...) 的硬下限
+        # 会把窗口撑出屏幕，最底下的「全部下载」就看不见了。
+        # 内容按自然高度要 930 左右，放不下由右侧滚动条接管，不靠压日志区硬塞。
         try:
             _sh = root.winfo_screenheight()
         except Exception:
             _sh = 900
-        _h = max(650, min(880, _sh - 120))
+        _h = max(520, min(950, _sh - 100))
         root.geometry("900x%d" % _h)
-        root.minsize(820, 640)
+        root.minsize(800, 460)
         self._set_icon()
         self._build_menu()
 
         self._build()
         self._seed_vault()
         self._load_accounts()
+        self._load_xm()
         self.refresh_accounts()
+        self.refresh_stat()
         self.pump()
         self._watch_clip()
         root.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -1122,38 +1567,15 @@ class App:
         return outer, body, head
 
     def _build_menu(self):
-        """菜单栏：文件 / 显示 / 帮助，四项功能都从这儿能点到"""
-        m = tk.Menu(self.root)
+        """这里原先是窗口菜单栏（文件 / 显示 / 帮助），现在不再挂上去。
 
-        fm = tk.Menu(m, tearoff=0)
-        fm.add_command(label=tr("打开下载目录"), command=self._open_download_dir)
-        fm.add_separator()
-        fm.add_command(label=tr("退出"), command=self.on_close)
-        m.add_cascade(label=tr("文件"), menu=fm)
-
-        vm = tk.Menu(m, tearoff=0)
-        self._theme_var = tk.StringVar(value=THEME)
-        vm.add_radiobutton(label=tr("深色模式"), variable=self._theme_var, value="dark",
-                           command=lambda: self.switch_theme("dark"))
-        vm.add_radiobutton(label=tr("浅色模式"), variable=self._theme_var, value="light",
-                           command=lambda: self.switch_theme("light"))
-        vm.add_separator()
-        self._lang_var = tk.StringVar(value=get_lang())
-        vm.add_radiobutton(label="中文", variable=self._lang_var, value="zh",
-                           command=lambda: self.switch_lang("zh"))
-        vm.add_radiobutton(label="English", variable=self._lang_var, value="en",
-                           command=lambda: self.switch_lang("en"))
-        m.add_cascade(label=tr("显示"), menu=vm)
-
-        hm = tk.Menu(m, tearoff=0)
-        hm.add_command(label=tr("使用说明"), command=self.show_help)
-        hm.add_command(label=tr("免责声明"), command=self.open_disclaimer)
-        hm.add_separator()
-        hm.add_command(label=tr("检查更新"), command=self._menu_check_update)
-        hm.add_command(label=tr("关于"), command=self.open_about)
-        m.add_cascade(label=tr("帮助"), menu=hm)
-
-        self.root.config(menu=m)
+        菜单里的每一项窗口里都已经有按钮了：主题与语言在标题栏右上角，
+        使用说明 / 免责 / 关于在第二行工具条，打开下载目录在日志区右边，
+        「退出」这一版补到了工具条最右。「检查更新」在「关于」窗里。
+        留一整行只为了把已有功能重复一遍，白占高度，所以整行去掉。
+        方法名和调用点都留着，以后要加真·菜单直接往里写就行。
+        """
+        return
 
     # ---------- 主题 / 语言 ----------
     def switch_theme(self, name):
@@ -1196,6 +1618,10 @@ class App:
                 clip = self.clip_bar.cget("text")
         except Exception:
             pass
+        # 换内容源时把旧状态丢掉，别把「● 未连接」带到喜马拉雅界面上
+        if getattr(self, "_drop_status", False):
+            status = ""
+            self._drop_status = False
 
         # 子窗还是旧配色，先记下哪些开着，重画完再按新配色开回来
         opened = []
@@ -1209,6 +1635,10 @@ class App:
                 pass
             setattr(self, attr, None)
 
+        try:
+            self.root.unbind_all("<MouseWheel>")   # 旧画布挂了就解绑，别越积越多
+        except Exception:
+            pass
         try:
             self.root.config(menu="")
         except Exception:
@@ -1282,8 +1712,79 @@ class App:
     def _menu_check_update(self):
         self.check_update(lambda t: messagebox.showinfo(tr("检查更新"), t, parent=self.root))
 
+    # ---------- 可滚动主体 ----------
+    def _make_scroller(self):
+        """把整屏内容装进可滚动的画布，返回真正该往里放东西的 frame。
+
+        笔记本上常见 1366×768，1080 屏开 125% / 150% 缩放后逻辑高度只有
+        864 / 720。整屏内容按自然高度要 880，硬塞会把底部的「全部下载」顶出
+        屏幕。所以装不下就在右侧出滚动条，装得下时它根本不显示。
+        """
+        host = tk.Frame(self.root, bg=BG)
+        host.pack(fill="both", expand=True)
+        host.rowconfigure(0, weight=1)
+        host.columnconfigure(0, weight=1)
+
+        cv = tk.Canvas(host, bg=BG, highlightthickness=0, bd=0, takefocus=0)
+        cv.grid(row=0, column=0, sticky="nsew")
+        sb = ttk.Scrollbar(host, orient="vertical", command=cv.yview,
+                           style="Dark.Vertical.TScrollbar")
+        sb.grid(row=0, column=1, sticky="ns")
+        sb.grid_remove()          # 先藏起来，真滚得动才出来
+        cv.configure(yscrollcommand=lambda a, b: self._scroll_set(sb, a, b))
+
+        body = tk.Frame(cv, bg=BG)
+        wid = cv.create_window((0, 0), window=body, anchor="nw")
+        cv.bind("<Configure>", lambda e: cv.itemconfigure(wid, width=e.width))
+        body.bind("<Configure>",
+                  lambda e: cv.configure(scrollregion=(0, 0, e.width, e.height)))
+        self._cv, self._sb, self._body = cv, sb, body
+
+        try:
+            self.root.unbind_all("<MouseWheel>")
+        except Exception:
+            pass
+        self.root.bind_all("<MouseWheel>", self._on_wheel, add="+")
+        return body
+
+    def _scroll_set(self, sb, first, last):
+        """滚动条只在真的滚得动的时候出现，装得下时缩回去"""
+        try:
+            if float(first) <= 0.0 and float(last) >= 1.0:
+                sb.grid_remove()
+            else:
+                sb.grid()
+        except Exception:
+            pass
+        try:
+            sb.set(first, last)
+        except Exception:
+            pass
+
+    def _on_wheel(self, e):
+        """滚轮只在指针落在这层主体上时接管；里面的列表、文本框自己会滚，别抢"""
+        try:
+            if not self._sb.winfo_ismapped():
+                return
+            w = self.root.winfo_containing(e.x_root, e.y_root)
+        except Exception:
+            return
+        while w is not None:
+            try:
+                cls = w.winfo_class()
+            except Exception:
+                break
+            if cls in ("Treeview", "Text", "Listbox", "TScrollbar"):
+                return
+            if w is self._body:
+                break
+            w = getattr(w, "master", None)
+        try:
+            self._cv.yview_scroll(int(-e.delta / 120), "units")
+        except Exception:
+            pass
+
     def _build(self):
-        root = self.root
 
         # 进度条用深色，别在暗色界面上戳一条白杠
         try:
@@ -1303,12 +1804,20 @@ class App:
         except Exception:
             pass
 
+        root = self._make_scroller()
+        # 点窗口里任何地方都先收掉日期浮层（浮层自己是独立窗口，不会触发这条）
+        try:
+            self.root.unbind("<Button-1>")
+        except Exception:
+            pass
+        self.root.bind("<Button-1>", self._any_click, add="+")
+
         # ---------- 顶栏：品牌名 + 语言/主题开关 ----------
         # 开关直接摆在标题栏上：不进菜单也能看见，看不懂中文菜单的人也能切
         top = tk.Frame(root, bg=BG)
         top.pack(fill="x", padx=16, pady=(12, 0))
         tk.Label(top, text="Heronry", bg=BG, fg=CYAN, font=FONT_T).pack(side="left")
-        tk.Label(top, text=tr("短视频 · 音频备份"), bg=BG, fg=FG,
+        tk.Label(top, text=tr("抖音 · 喜马拉雅 下载器"), bg=BG, fg=FG,
                  font=FONT_T).pack(side="left", padx=(8, 0))
 
         # 按钮上写的是"点一下会变成什么"，不是"现在是什么"。
@@ -1324,19 +1833,39 @@ class App:
         # 第二行：功能条
         bar = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
         bar.pack(fill="x", padx=16, pady=(9, 9))
-        tk.Label(bar, text=tr("本地运行 · 仅「检查更新」时联网一次"), bg=PANEL, fg=MUTED,
+        # 措辞按内容源走：喜马拉雅要读 RSS、取音频，不能说「本地运行」
+        note = (tr("联网读公开 RSS · 不上传任何内容") if self.source == "xm"
+                else tr("本地运行 · 仅「检查更新」时联网一次"))
+        tk.Label(bar, text=note, bg=PANEL, fg=MUTED,
                  font=FONT_S).pack(side="left", padx=12, pady=8)
+        self._btn(bar, tr("退出"), self.on_close, "ghost").pack(side="right", padx=(0, 8), pady=5)
         self._btn(bar, tr("关于"), self.open_about, "ghost").pack(side="right", padx=(0, 8), pady=5)
         self._btn(bar, tr("免责"), self.open_disclaimer, "ghost").pack(side="right", padx=(0, 6), pady=5)
         self._btn(bar, tr("使用说明"), self.show_help, "ghost").pack(side="right", padx=(0, 6), pady=5)
         self._btn(bar, tr("作品库"), self.open_works, "normal").pack(side="right", padx=(0, 6), pady=5)
         self._btn(bar, tr("账号库"), self.open_vault, "primary").pack(side="right", padx=(0, 8), pady=5)
 
-        # ---------- ① 账号列表 ----------
-        card1, body1, head1 = self._card(root, tr("① 添加要备份的账号（可以加多个）"))
+        # ---------- ① 内容源 + 列表 ----------
+        _xm = (self.source == "xm")
+        card1, body1, head1 = self._card(
+            root, tr("① 添加要下载的专辑（可以加多个）") if _xm
+            else tr("① 添加要备份的账号（可以加多个）"))
         card1.pack(fill="x", padx=16, pady=(4, 8))
-        self.status_lbl = tk.Label(head1, text=tr("● 未连接"), bg=PANEL, fg=MUTED, font=FONT_S)
+        self.status_lbl = tk.Label(head1,
+                                   text=tr("● 公开 RSS · 不用登录") if _xm else tr("● 未连接"),
+                                   bg=PANEL, fg=MUTED, font=FONT_S)
         self.status_lbl.pack(side="right")
+
+        # 内容源：两个按钮，当前那个是实心的 —— 单选圆点在深浅两套配色下
+        # 看起来几乎一样，用户分不清现在在哪一边，换成实心按钮一目了然。
+        srow = tk.Frame(body1, bg=PANEL)
+        srow.pack(fill="x", pady=(0, 8))
+        tk.Label(srow, text=tr("内容源"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        for val, txt in (("douyin", tr("抖音 · 视频 / 图文")),
+                         ("xm", tr("喜马拉雅 · 播客音频"))):
+            self._btn(srow, txt, (lambda v=val: self.switch_source(v)),
+                      "primary" if self.source == val else "normal"
+                      ).pack(side="left", padx=(8, 0))
 
         row = tk.Frame(body1, bg=PANEL)
         row.pack(fill="x")
@@ -1346,11 +1875,23 @@ class App:
         e.bind("<Return>", lambda ev: self.add_account())
         self.btn_add = self._btn(row, tr("添加"), self.add_account, "primary")
         self.btn_add.pack(side="left", padx=(8, 0))
+        if _xm:
+            # 站内搜索接口要登录，搜名称改成借浏览器打开搜索结果页
+            self.btn_search = self._btn(row, tr("搜名称"), self.search_album, "normal")
+            self.btn_search.pack(side="left", padx=(6, 0))
 
-        tk.Label(body1, text=tr("粘主页链接 / 分享文案，或直接打 Douyin 号、昵称（如 91718726759）"),
-                 bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 2))
-        tk.Label(body1, text=tr("多个账号可以用逗号或换行隔开，一次全加进来"),
-                 bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 5))
+        if _xm:
+            tk.Label(body1, text=tr("粘专辑链接，或直接打专辑 ID（如 79488738）"),
+                     bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 2))
+            tk.Label(body1, text=tr("多个专辑可以用逗号或换行隔开，一次全加进来；"
+                                   "只认免费播客，会员 / 付费专辑抓不到；"
+                                   "只知道名字就点「搜名称」，双击列表里的专辑能打开网页核对"),
+                     bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 5))
+        else:
+            tk.Label(body1, text=tr("粘主页链接 / 分享文案，或直接打 Douyin 号、昵称（如 91718726759）"),
+                     bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 2))
+            tk.Label(body1, text=tr("多个账号可以用逗号或换行隔开，一次全加进来"),
+                     bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 5))
 
         # 剪贴板里发现 Douyin 链接时，这里冒出一条可点的提示（不弹窗、不抢焦点）
         self.clip_bar = tk.Label(body1, text="", bg=PANEL2, fg=CYAN, font=FONT_S,
@@ -1371,10 +1912,12 @@ class App:
         self.acc_list.configure(yscrollcommand=absb.set)
         absb.pack(side="right", fill="y")
         self.acc_list.pack(side="left", fill="both", expand=True, padx=4, pady=4)
+        self.acc_list.bind("<Double-Button-1>", self._open_album_sel)
 
         row2 = tk.Frame(body1, bg=PANEL)
         row2.pack(fill="x", pady=(8, 0))
-        self.btn_import = self._btn(row2, tr("从文本导入"), self.import_list, "primary")
+        self.btn_import = self._btn(row2, tr("从文本导入"),
+                                    self.import_albums if _xm else self.import_list, "primary")
         self.btn_import.pack(side="left")
         self._btn(row2, tr("删除选中"), self.remove_account, "ghost").pack(side="left", padx=(6, 0))
         self._btn(row2, tr("清空列表"), self.clear_accounts, "ghost").pack(side="left", padx=6)
@@ -1384,23 +1927,33 @@ class App:
 
         row3 = tk.Frame(body1, bg=PANEL)
         row3.pack(fill="x", pady=(8, 0))
-        tk.Label(row3, text=tr("每个号最多抓"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
-        self.max_var = tk.StringVar(value="0")
-        me = self._entry(row3, self.max_var, width=7)
-        me.pack(side="left", padx=4, ipady=3)
-        tk.Label(row3, text=tr("条（0 = 全部）"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        if _xm:
+            # 音频没有「视频/图文」之分，也没有点赞可抓，这一行换成格式说明
+            tk.Label(row3, text=tr("格式：M4A · 原样保存，不转码"),
+                     bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+            tk.Label(row3, text=tr("音频来自专辑自己的公开 Feed"),
+                     bg=PANEL, fg=DIM, font=FONT_S).pack(side="right")
+            self.max_var = tk.StringVar(value="0")
+            self.want_var = tk.StringVar(value="post")
+            self.mix_lbl = None
+        else:
+            tk.Label(row3, text=tr("每个号最多抓"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+            self.max_var = tk.StringVar(value="0")
+            me = self._entry(row3, self.max_var, width=7)
+            me.pack(side="left", padx=4, ipady=3)
+            tk.Label(row3, text=tr("条（0 = 全部）"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
 
-        tk.Label(row3, text=tr("　抓取"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
-        self.want_var = tk.StringVar(value="post")
-        for val, txt in (("post", tr("该作者的作品")), ("favorite", tr("他的点赞"))):
-            tk.Radiobutton(row3, text=txt, variable=self.want_var, value=val,
-                           bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
-                           activeforeground=CYAN, font=FONT_S, bd=0,
-                           highlightthickness=0).pack(side="left")
+            tk.Label(row3, text=tr("　抓取"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+            self.want_var = tk.StringVar(value="post")
+            for val, txt in (("post", tr("该作者的作品")), ("favorite", tr("他的点赞"))):
+                tk.Radiobutton(row3, text=txt, variable=self.want_var, value=val,
+                               bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
+                               activeforeground=CYAN, font=FONT_S, bd=0,
+                               highlightthickness=0).pack(side="left")
 
-        self.mix_lbl = tk.Label(row3, text=tr("视频 — / 图文 —"),
-                                bg=PANEL, fg=MUTED, font=FONT_S, anchor="e")
-        self.mix_lbl.pack(side="right")
+            self.mix_lbl = tk.Label(row3, text=tr("视频 — / 图文 —"),
+                                    bg=PANEL, fg=MUTED, font=FONT_S, anchor="e")
+            self.mix_lbl.pack(side="right")
 
         # ---------- ② 下载 ----------
         card2, body2, head2 = self._card(root, tr("② 下载设置"))
@@ -1413,27 +1966,34 @@ class App:
         tk.Label(r, text=tr("日期"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.from_var = tk.StringVar()
         self.to_var = tk.StringVar()
-        self._entry(r, self.from_var, width=12).pack(side="left", padx=(6, 0), ipady=3)
+        self._entry(r, self.from_var, width=17).pack(side="left", padx=(6, 0), ipady=3)
+        self._pick_btn(r, self.from_var).pack(side="left", padx=(2, 0))
         tk.Label(r, text="→", bg=PANEL, fg=MUTED).pack(side="left", padx=4)
-        self._entry(r, self.to_var, width=12).pack(side="left", ipady=3)
+        self._entry(r, self.to_var, width=17).pack(side="left", ipady=3)
+        self._pick_btn(r, self.to_var).pack(side="left", padx=(2, 0))
         self._btn(r, tr("全部"), self.fill_all_dates, "ghost").pack(side="left", padx=6)
-        tk.Label(r, text=tr("格式 YYYY-MM-DD，留空表示不限"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left", padx=6)
+        tk.Label(r, text=tr("可下拉选，也可手填；留空不限"), bg=PANEL, fg=MUTED,
+                 font=FONT_S).pack(side="left", padx=6)
 
         r2 = tk.Frame(body2, bg=PANEL)
         r2.pack(fill="x", pady=(8, 0))
-        tk.Label(r2, text=tr("类型"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.type_var = tk.StringVar(value="all")
-        for val, txt in (("all", tr("视频 + 图文")), ("video", tr("只要视频")), ("image", tr("只要图文"))):
-            tk.Radiobutton(r2, text=txt, variable=self.type_var, value=val,
-                           bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
-                           activeforeground=CYAN, font=FONT_S, bd=0,
-                           highlightthickness=0).pack(side="left", padx=(6, 0))
+        if _xm:
+            tk.Label(r2, text=tr("音频不分类别，专辑里有什么就下什么"),
+                     bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        else:
+            tk.Label(r2, text=tr("类型"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+            for val, txt in (("all", tr("视频 + 图文")), ("video", tr("只要视频")), ("image", tr("只要图文"))):
+                tk.Radiobutton(r2, text=txt, variable=self.type_var, value=val,
+                               bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
+                               activeforeground=CYAN, font=FONT_S, bd=0,
+                               highlightthickness=0).pack(side="left", padx=(6, 0))
         self.skip_var = tk.BooleanVar(value=True)
         tk.Checkbutton(r2, text=tr("跳过已下载过的"), variable=self.skip_var,
                        bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
                        activeforeground=CYAN, font=FONT_S, bd=0,
                        highlightthickness=0).pack(side="right")
-        self.month_var = tk.BooleanVar(value=True)
+        self.month_var = tk.BooleanVar(value=(not _xm))
         tk.Checkbutton(r2, text=tr("按月分文件夹"), variable=self.month_var,
                        bg=PANEL, fg=FG, selectcolor=PANEL2, activebackground=PANEL,
                        activeforeground=CYAN, font=FONT_S, bd=0,
@@ -1459,7 +2019,8 @@ class App:
 
         r4 = tk.Frame(body2, bg=PANEL)
         r4.pack(fill="x", pady=(10, 0))
-        self.btn_go = self._btn(r4, tr("全部采集并下载"), self.start_batch, "go")
+        self.btn_go = self._btn(r4, tr("全部下载") if _xm else tr("全部采集并下载"),
+                                self.start_batch, "go")
         self.btn_go.pack(side="left")
         self.btn_stop = self._btn(r4, tr("停止"), self.stop_collect, "ghost")
         self.btn_stop.pack(side="left", padx=6)
@@ -1527,6 +2088,9 @@ class App:
         self.status_lbl.configure(text=("◉ " if running else "● ") + text, fg=color)
 
     def refresh_stat(self):
+        if self.source == "xm":
+            self._refresh_stat_xm()
+            return
         n = len(self.items)
         v = sum(1 for it in self.items.values() if not it.get("imgs"))
         im = n - v
@@ -1539,6 +2103,14 @@ class App:
         if self.secuid:
             done = self.store.count(self.secuid, list(self.items.keys())) if n else self.store.count(self.secuid)
             self.done_lbl.configure(text=tr("该号本地已记录 %d 条") % done)
+
+    def _refresh_stat_xm(self):
+        """喜马拉雅：不显示视频/图文配比，只报「列表里这些专辑一共下过多少集」"""
+        total = sum(self.store.count("xm:" + a["id"]) for a in self.xm_albums)
+        try:
+            self.done_lbl.configure(text=tr("本地已记录 %d 集") % total)
+        except Exception:
+            pass
 
     # ================= 账号列表 =================
     # ---------- 从文本 / Markdown 导入 ----------
@@ -1791,6 +2363,9 @@ class App:
         return None
 
     def export_list(self):
+        if self.source == "xm":
+            self._export_albums()
+            return
         if not self.accounts:
             messagebox.showinfo(tr("列表是空的"), tr("先加几个账号再导出。"))
             return
@@ -1825,8 +2400,37 @@ class App:
         except Exception as e:
             messagebox.showerror(tr("导出失败"), str(e))
 
+    def _export_albums(self):
+        if not self.xm_albums:
+            messagebox.showinfo(tr("列表是空的"), tr("先加几个专辑再导出。"))
+            return
+        p = filedialog.asksaveasfilename(
+            title=tr("导出专辑清单"), defaultextension=".txt",
+            initialfile=tr("喜马拉雅-专辑清单.txt"),
+            filetypes=[(tr("文本文件"), "*.txt"), ("Markdown", "*.md")])
+        if not p:
+            return
+        is_md = p.lower().endswith(".md")
+        lines = [tr("# 喜马拉雅专辑清单"), ""] if is_md else [tr("喜马拉雅专辑清单"), ""]
+        for a in self.xm_albums:
+            aid, name = a.get("id") or "", a.get("title") or ""
+            if is_md:
+                lines.append("- %s：https://www.ximalaya.com/album/%s" % (name or aid, aid))
+            else:
+                lines.append("%s  https://www.ximalaya.com/album/%s" % (name or aid, aid))
+        try:
+            with open(p, "w", encoding="utf-8-sig") as f:
+                f.write("\n".join(lines) + "\n")
+            self.log(tr("已导出清单 → %s") % p)
+            messagebox.showinfo(tr("导出好了"), tr("存到：\n%s") % p)
+        except Exception as e:
+            messagebox.showerror(tr("导出失败"), str(e))
+
     def add_account(self):
         text = self.url_var.get().strip()
+        if self.source == "xm":
+            self.add_albums(text)
+            return
         if not text:
             messagebox.showinfo(tr("提示"), tr("先粘一个主页链接，或者直接打 Douyin 号 / 昵称。"))
             return
@@ -1852,6 +2456,184 @@ class App:
         self.btn_add.configure(state="disabled")
         self.set_status(tr("正在搜索「%s」…") % text, ORANGE, True)
         threading.Thread(target=self._search_thread, args=(text,), daemon=True).start()
+
+    # ================= 喜马拉雅：专辑列表 =================
+    def switch_source(self, src):
+        """换内容源：整体重画一次，输入框、日期、目录这些都留着"""
+        src = "xm" if src == "xm" else "douyin"
+        if src == self.source:
+            return
+        self.source = src
+        save_prefs(source=src)
+        self._drop_status = True          # 换源时状态文字重新算，别沿用上一个源的
+        self._rebuild_ui()
+
+    def _xm_file(self):
+        return os.path.join(app_dir(), "专辑列表.json")
+
+    def _save_xm(self):
+        try:
+            with open(self._xm_file(), "w", encoding="utf-8") as f:
+                json.dump(self.xm_albums, f, ensure_ascii=False, indent=1)
+        except Exception:
+            pass
+
+    def _load_xm(self):
+        try:
+            with open(self._xm_file(), "r", encoding="utf-8") as f:
+                d = json.load(f)
+            if isinstance(d, list):
+                self.xm_albums = [{"id": str(a.get("id") or ""), "title": a.get("title") or ""}
+                                  for a in d if isinstance(a, dict) and a.get("id")]
+        except Exception:
+            pass
+
+    def search_album(self):
+        """按名称搜：在程序内直接出候选，拿 ID 就能下"""
+        if self.source != "xm":
+            return
+        text = (self.url_var.get() or "").strip()
+        if not text:
+            self.log(tr("先在上面填专辑名称（比如：红楼梦），再点「搜名称」"))
+            return
+        if xm.album_id(text):
+            self.add_albums(text)          # 已经是链接或 ID，不用搜
+            return
+        if getattr(self, "_searching", False):
+            return
+        self._searching = True
+        try:
+            self.btn_search.configure(state="disabled")
+        except Exception:
+            pass
+        self.set_status(tr("正在搜「%s」…") % text[:16], CYAN, True)
+        self.log(tr("按名称搜「%s」…") % text[:40])
+
+        def work():
+            try:
+                got = xm.search_albums(text, limit=10)
+                err = ""
+            except Exception as e:
+                got, err = [], "%s" % e
+            self.ui(lambda: self._search_done(text, got, err))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _search_done(self, kw, got, err=""):
+        self._searching = False
+        try:
+            self.btn_search.configure(state="normal")
+        except Exception:
+            pass
+        if err:
+            self.log(tr("搜索出错：%s") % err)
+            self.set_status(tr("搜索失败"), RED)
+            return
+        if not got:
+            self.log(tr("没搜到「%s」。换个更完整的专辑名，或直接粘专辑链接 / ID。") % kw[:24])
+            self.set_status(tr("没搜到"), RED)
+            return
+        self.log(tr("搜到 %d 个候选，挑一个添加") % len(got))
+        self.set_status(tr("搜到 %d 个候选") % len(got), GREEN)
+        AlbumPickWindow(self, kw, got)
+
+    def _open_album_page(self, url):
+        """只放行喜马拉雅的页面，别的地址一律不开"""
+        u = (url or "").strip()
+        if not u.startswith("https://www.ximalaya.com/"):
+            return False
+        try:
+            import webbrowser
+            webbrowser.open(u)
+            return True
+        except Exception:
+            return False
+
+    def _open_album_sel(self, _ev=None):
+        """双击列表里的专辑 → 浏览器打开它的网页，用来核对是不是想要的那个"""
+        if self.source != "xm":
+            return
+        sel = list(self.acc_list.curselection())
+        if not sel:
+            return
+        i = int(sel[0])
+        if not (0 <= i < len(self.xm_albums)):
+            return
+        aid = self.xm_albums[i].get("id")
+        if aid:
+            self._open_album_page(xm.site_url(aid))
+
+    def add_albums(self, text):
+        """一次加多个专辑：ID 当场认出来，标题排队去 Feed 里取"""
+        if not text:
+            messagebox.showinfo(tr("提示"), tr("先粘专辑链接，或者直接打专辑 ID（如 79488738）。"))
+            return
+        parts = [s for s in SPLIT_RE.split(text) if s.strip()]
+        ids, seen = [], set()
+        for p in parts:
+            aid = xm.album_id(p)
+            if not aid:
+                if len(p.strip()) >= 2:
+                    self.log(tr("「%s」里没有专辑 ID。只知道名字的话，点右边的「搜名称」，"
+                                "出候选后挑一个就行") % p.strip()[:30])
+                else:
+                    self.log(tr("看不懂这一条，跳过：%s") % p[:40])
+                continue
+            if aid in seen or any(a.get("id") == aid for a in self.xm_albums):
+                continue
+            seen.add(aid)
+            ids.append(aid)
+        if not ids:
+            self.log(tr("没有可加的专辑"))
+            return
+        self.url_var.set("")
+        self.btn_add.configure(state="disabled")
+        self.set_status(tr("正在读取专辑信息…"), ORANGE, True)
+        threading.Thread(target=self._xm_add_thread, args=(ids,), daemon=True).start()
+
+    def _xm_add_thread(self, ids):
+        added = 0
+        try:
+            for aid in ids:
+                meta = {}
+                try:
+                    title, tracks = xm.fetch_feed(aid, meta=meta)
+                except RuntimeError as e:
+                    self.log(tr("专辑 %s 读不到：%s") % (aid, e))
+                    continue
+                self._xm_titles[aid] = title
+                self.xm_albums.append({"id": aid, "title": title,
+                                       "author": meta.get("author") or "",
+                                       "n": len(tracks)})
+                added += 1
+                self.log(tr("已加入：《%s》%s %d 集")
+                         % (title, ("· " + meta["author"]) if meta.get("author") else "",
+                            len(tracks)))
+                self.ui(self.refresh_accounts)
+        except Exception as e:
+            self.log(tr("批量添加出错：%s") % e)
+        finally:
+            self._save_xm()
+            self.ui(lambda: self.btn_add.configure(state="normal"))
+            self.ui(self.refresh_stat)
+            if added:
+                self.set_status(tr("已添加 %d 个专辑") % added, GREEN)
+            else:
+                self.set_status(tr("一个也没加进来"), RED)
+
+    def import_albums(self):
+        p = filedialog.askopenfilename(
+            title=tr("选择专辑 ID 清单"),
+            filetypes=[(tr("文本文件"), "*.txt"), (tr("所有文件"), "*.*")])
+        if not p:
+            return
+        try:
+            with open(p, "r", encoding="utf-8", errors="replace") as f:
+                txt = f.read()
+        except Exception as e:
+            messagebox.showerror(tr("读不了这个文件"), str(e))
+            return
+        self.add_albums(txt)
 
     def _add_many(self, parts):
         """一次加多个：链接当场就位，昵称 / 号排队去搜，末尾报一次总数"""
@@ -1925,6 +2707,8 @@ class App:
         except Exception:
             return
         if self.busy or not self._is_foreground():
+            return
+        if self.source == "xm":
             return
         try:
             s = (self.root.clipboard_get() or "").strip()
@@ -2009,6 +2793,19 @@ class App:
 
     def refresh_accounts(self):
         self.acc_list.delete(0, "end")
+        if self.source == "xm":
+            for i, a in enumerate(self.xm_albums):
+                name = a.get("title") or tr("（待取名）")
+                # 同名专辑很多，主播 + 集数是最好认的两个特征
+                tail = ""
+                if a.get("author"):
+                    tail += " · %s" % a["author"]
+                if a.get("n"):
+                    tail += " · " + tr("%d 集") % int(a["n"])
+                self.acc_list.insert("end", "  %d. %s%s　ID %s"
+                                     % (i + 1, name, tail, a.get("id") or "?"))
+            self.acc_cnt.configure(text=tr("共 %d 个专辑") % len(self.xm_albums))
+            return
         for i, a in enumerate(self.accounts):
             name = a.get("nick") or tr("（待识别）")
             tail = (tr("　Douyin 号 ") + a["uniq"]) if a.get("uniq") else ""
@@ -2020,26 +2817,34 @@ class App:
     def remove_account(self):
         sel = list(self.acc_list.curselection())
         if not sel:
-            messagebox.showinfo(tr("提示"), tr("先在列表里点一下要删的账号（按住 Ctrl 可以多选）。"))
+            messagebox.showinfo(tr("提示"), tr("先在列表里点一下要删的（按住 Ctrl 可以多选）。"))
             return
+        src = self.xm_albums if self.source == "xm" else self.accounts
         for i in reversed(sel):
-            if 0 <= i < len(self.accounts):
-                gone = self.accounts.pop(i)
-                self.log(tr("已移除：%s") % (gone.get("nick") or gone.get("uid") or tr("（未命名）")))
+            if 0 <= i < len(src):
+                gone = src.pop(i)
+                self.log(tr("已移除：%s") % (gone.get("nick") or gone.get("title")
+                                             or gone.get("uid") or gone.get("id")
+                                             or tr("（未命名）")))
         self.refresh_accounts()
         self._save_accounts()
 
     def clear_accounts(self):
-        if not self.accounts:
+        src = self.xm_albums if self.source == "xm" else self.accounts
+        if not src:
             return
         if not messagebox.askokcancel(
                 tr("清空列表"),
-                tr("把列表里的 %d 个账号都清掉？\n\n只清列表，已经下到硬盘的文件不受影响。")
-                % len(self.accounts)):
+                tr("把列表里的 %d 个都清掉？\n\n只清列表，已经下到硬盘的文件不受影响。")
+                % len(src)):
             return
-        self.accounts = []
+        if self.source == "xm":
+            self.xm_albums = []
+        else:
+            self.accounts = []
         self.refresh_accounts()
         self._save_accounts()
+        self.refresh_stat()
 
     # ================= 账号库 =================
     def _seed_vault(self):
@@ -2088,6 +2893,9 @@ class App:
         return os.path.join(app_dir(), "账号列表.json")
 
     def _save_accounts(self):
+        if self.source == "xm":
+            self._save_xm()
+            return
         try:
             with open(self._acc_file(), "w", encoding="utf-8") as f:
                 json.dump(self.accounts, f, ensure_ascii=False, indent=1)
@@ -2326,6 +3134,9 @@ class App:
     def start_batch(self):
         if self.busy:
             return
+        if self.source == "xm":
+            self._start_xm_batch()
+            return
         if not self.accounts:
             messagebox.showinfo(tr("还没加账号"), tr("先在 ① 里添加要备份的账号。\n\n"
                                             "可以直接打 Douyin 号或昵称，程序会自己去搜。"))
@@ -2341,11 +3152,15 @@ class App:
             except Exception as e:
                 messagebox.showerror(tr("目录不可用"), str(e))
                 return
-        if self.from_var.get().strip() and not parse_date(self.from_var.get(), False):
-            messagebox.showwarning(tr("日期格式"), tr("起始日期请按 YYYY-MM-DD 填写"))
+        if not parse_date_ok(self.from_var.get(), False)[1]:
+            messagebox.showwarning(tr("日期格式"),
+                                   tr("起始日期看不懂。可以写 2026、2026-12、2026-12-13、"
+                                      "2026-12-13 17:05，或者留空表示不限"))
             return
-        if self.to_var.get().strip() and not parse_date(self.to_var.get(), True):
-            messagebox.showwarning(tr("日期格式"), tr("结束日期请按 YYYY-MM-DD 填写"))
+        if not parse_date_ok(self.to_var.get(), True)[1]:
+            messagebox.showwarning(tr("日期格式"),
+                                   tr("结束日期看不懂。可以写 2026、2026-12、2026-12-13、"
+                                      "2026-12-13 17:05，或者留空表示不限"))
             return
 
         self.busy = True
@@ -2423,6 +3238,140 @@ class App:
                 self.log("")
                 self.log(tr("======== 全部结束：成功 %d，失败 %d ========") % (ok_sum, fail_sum))
                 self.ui(lambda: self.set_status(tr("全部完成"), GREEN))
+
+    # ================= 喜马拉雅：批处理 =================
+    def _start_xm_batch(self):
+        if not self.xm_albums:
+            messagebox.showinfo(tr("还没加专辑"), tr("先在 ① 里添加要下载的专辑。\n\n"
+                                              "粘专辑链接，或直接打专辑 ID（如 79488738）。"))
+            return
+        d = (self.dir_var.get() or "").strip() or self.download_dir
+        if not os.path.isdir(d):
+            try:
+                os.makedirs(d, exist_ok=True)
+            except Exception as e:
+                messagebox.showerror(tr("目录不可用"), str(e))
+                return
+        if not parse_date_ok(self.from_var.get(), False)[1]:
+            messagebox.showwarning(tr("日期格式"),
+                                   tr("起始日期看不懂。可以写 2026、2026-12、2026-12-13、"
+                                      "2026-12-13 17:05，或者留空表示不限"))
+            return
+        if not parse_date_ok(self.to_var.get(), True)[1]:
+            messagebox.showwarning(tr("日期格式"),
+                                   tr("结束日期看不懂。可以写 2026、2026-12、2026-12-13、"
+                                      "2026-12-13 17:05，或者留空表示不限"))
+            return
+
+        self.busy = True
+        self.stop_flag = False
+        self.btn_go.configure(state="disabled")
+        self.btn_stop.configure(state="normal")
+        self.btn_add.configure(state="disabled")
+        self.set_status(tr("开始处理 %d 个专辑…") % len(self.xm_albums), CYAN, True)
+        self.log("")
+        self.log(tr("======== 开始下载 %d 个专辑 ========") % len(self.xm_albums))
+        threading.Thread(target=self._xm_batch_thread, daemon=True).start()
+
+    def _xm_batch_thread(self):
+        ok_sum = 0
+        fail_sum = 0
+        try:
+            total = len(self.xm_albums)
+            for i, alb in enumerate(list(self.xm_albums)):
+                if self.stop_flag:
+                    self.log(tr("已停止，剩下的专辑不再处理"))
+                    break
+                aid = alb.get("id") or ""
+                self.log("")
+                self.log("——— [%d/%d] %s ———" % (i + 1, total, alb.get("title") or aid))
+                self.ui(lambda i=i: self.set_status(tr("第 %d/%d 个专辑") % (i + 1, total), CYAN, True))
+                _meta = {}
+                try:
+                    title, tracks = xm.fetch_feed(aid, meta=_meta)
+                except RuntimeError as e:
+                    self.log(tr("读不到这个专辑：%s") % e)
+                    fail_sum += 1
+                    continue
+                if title and title != alb.get("title"):
+                    alb["title"] = title
+                    self._xm_titles[aid] = title
+                # 集数和主播顺手记下：同名专辑在列表里靠这两样分辨
+                alb["n"] = len(tracks)
+                if _meta.get("author") and not alb.get("author"):
+                    alb["author"] = _meta["author"]
+                self.ui(self.refresh_accounts)
+                _sp = xm.span(tracks)
+                if _sp:
+                    self.log(tr("《%s》：共 %d 集（%s）") % (title, len(tracks), _sp))
+                else:
+                    self.log(tr("《%s》：共 %d 集") % (title, len(tracks)))
+                if not tracks:
+                    self.log(tr("这个专辑里没有可下载的音频"))
+                    continue
+                jobs, stat = self._xm_make_jobs(tracks, title, aid)
+                if stat.get("redownload"):
+                    self.log(tr("其中 %d 集以前下过、但当前目录里找不到，重新下一份")
+                             % stat["redownload"])
+                if stat.get("no_date"):
+                    self.log(tr("有 %d 集读不到发布日期，已跳过") % stat["no_date"])
+                if not jobs:
+                    self.log(tr("没有需要下载的：日期范围外 %d 集、下过 %d 集")
+                             % (stat["dated_out"], stat["skipped_done"]))
+                    continue
+                self.log(tr("日期范围内 %d 集，开始下载") % len(jobs))
+                ok, fail = self._xm_download(jobs)
+                ok_sum += ok
+                fail_sum += fail
+                self.log(tr("[%d/%d] 完成：成功 %d，失败 %d") % (i + 1, total, ok, fail))
+        except Exception as e:
+            self.log(tr("批量下载出错：%s") % e)
+        finally:
+            self._save_xm()
+            self.busy = False
+            self.ui(lambda: self.btn_go.configure(state="normal"))
+            self.ui(lambda: self.btn_stop.configure(state="disabled"))
+            self.ui(lambda: self.btn_add.configure(state="normal"))
+            self.ui(self._upd_retry_btn)
+            self.ui(self.refresh_stat)
+            if ok_sum or fail_sum:
+                self.log("")
+                self.log(tr("======== 全部结束：成功 %d，失败 %d ========") % (ok_sum, fail_sum))
+                self.ui(lambda: self.set_status(tr("全部完成"), GREEN))
+
+    def _xm_make_jobs(self, tracks, title, aid):
+        d = (self.dir_var.get() or "").strip() or self.download_dir
+        from_ts = parse_date(self.from_var.get(), False)
+        to_ts = parse_date(self.to_var.get(), True)
+        self._cur_base = os.path.join(d, "喜马拉雅", clean(title or "专辑", 40))
+        return xm.build_jobs(tracks, d, title, "xm:" + aid,
+                             date_from=from_ts, date_to=to_ts,
+                             skip_done=self.store if self.skip_var.get() else None,
+                             present=present_tails(self._cur_base),
+                             by_month=self.month_var.get())
+
+    def _xm_download(self, jobs):
+        conf = {"slow": (1, 1.6), "standard": (2, 0.8),
+                "fast": (3, 0.15)}.get(self.pace_var.get(), (2, 0.8))
+        n = max(1, len(jobs))
+        self.ui(lambda: (self.prog.set(0),
+                         self.prog_lbl.configure(text="0 / %d" % n)))
+        dl = Downloader(concurrency=conf[0], interval=conf[1],
+                        on_progress=self._on_dl, on_item_done=self._on_item_done,
+                        log=self.log, on_fail=self._on_fail,
+                        referer="https://www.ximalaya.com/")
+        self.downloader = dl
+        ok, fail = dl.run(jobs)
+        # 与抖音那条链路一致：失败自动再来一次，两次都不行的进「待重试」
+        if fail and not self.stop_flag:
+            again = list(dl.failed_jobs)
+            self.log(tr("有 %d 个没下来，自动再试一遍…") % fail)
+            ok2, fail2 = dl.run(again)
+            ok, fail = ok + ok2, fail2
+        self.store.save()
+        self.failq.save()
+        self.pending_failed = list(dl.failed_jobs)
+        return ok, fail
 
     def _download_batch(self, jobs):
         conf = {"slow": (1, 1.6), "standard": (2, 0.8),
@@ -2519,8 +3468,49 @@ class App:
                 self.downloader.cancel()
             except Exception:
                 pass
-        self.log(tr("已请求停止：当前文件下完就停，剩下的号不再处理"))
+        self.log(tr("已请求停止：当前文件下完就停，剩下的不再处理"))
         self.set_status(tr("正在停止…"), ORANGE)
+
+    def _pick_btn(self, parent, var):
+        """日期框右边的 ▾：点一下弹日期选择器，再点一下收起"""
+        b = tk.Button(parent, text="▾", command=(lambda: self._pick_date(var, b)),
+                      bg=BTN, fg=CYAN, font=FONT_S, relief="flat", bd=0,
+                      padx=8, pady=1, cursor="hand2", highlightthickness=1,
+                      highlightbackground=LINE, activebackground=PANEL2,
+                      activeforeground=HOVER)
+        return b
+
+    def _pick_date(self, var, widget):
+        cur = getattr(self, "_picker", None)
+        if cur is not None and getattr(cur, "var", None) is var:
+            self._close_picker()
+            return
+        self._close_picker()
+        # 等这一下点击彻底结束再弹，免得被「点别处就关」的处理立刻关掉
+        self.root.after(30, lambda: self._show_picker(var, widget))
+
+    def _show_picker(self, var, widget):
+        try:
+            self._picker = DatePicker(self.root, var, widget,
+                                      on_close=self._on_picker_closed)
+        except Exception:
+            self._picker = None
+
+    def _on_picker_closed(self):
+        self._picker = None
+
+    def _close_picker(self):
+        w = getattr(self, "_picker", None)
+        self._picker = None
+        if w is not None:
+            try:
+                w.destroy()
+            except Exception:
+                pass
+
+    def _any_click(self, _ev=None):
+        """点窗口别处就把日期浮层收起来"""
+        self._close_picker()
 
     def auto_fill_dates(self):
         if not self.items:
@@ -2532,6 +3522,9 @@ class App:
         self.to_var.set(time.strftime("%Y-%m-%d", time.localtime(max(cts))))
 
     def fill_all_dates(self):
+        if self.source == "xm":
+            self.log(tr("音频这边日期留空就是全部；要限范围可以点 ▾ 下拉选，也能手填"))
+            return
         self.auto_fill_dates()
 
     # ================= 下载 =================
@@ -2542,7 +3535,8 @@ class App:
             self.dir_var.set(d)
 
     def open_dir(self):
-        d = os.path.join(self.dir_var.get() or self.download_dir, "抖音备份")
+        sub = "喜马拉雅" if self.source == "xm" else "抖音备份"
+        d = os.path.join(self.dir_var.get() or self.download_dir, sub)
         if not os.path.isdir(d):
             d = self.dir_var.get() or self.download_dir
         try:
@@ -2580,11 +3574,17 @@ class App:
 
     def _retry_thread(self, jobs):
         try:
-            if not self._ensure_browser():
-                return
-            self.log(tr("重试 %d 个失败项…") % len(jobs))
-            ok, fail = self._download_batch(jobs)
-            self.log(tr("重试结束：成功 %d，失败 %d") % (ok, fail))
+            # 音频重试不需要浏览器，直接走 HTTP
+            if self.source == "xm":
+                self.log(tr("重试 %d 个失败项…") % len(jobs))
+                ok, fail = self._xm_download(jobs)
+                self.log(tr("重试结束：成功 %d，失败 %d") % (ok, fail))
+            else:
+                if not self._ensure_browser():
+                    return
+                self.log(tr("重试 %d 个失败项…") % len(jobs))
+                ok, fail = self._download_batch(jobs)
+                self.log(tr("重试结束：成功 %d，失败 %d") % (ok, fail))
         except Exception as e:
             self.log(tr("重试出错：%s") % e)
         finally:
@@ -2592,6 +3592,7 @@ class App:
             self.ui(lambda: self.btn_go.configure(state="normal"))
             self.ui(lambda: self.btn_stop.configure(state="disabled"))
             self.ui(self._upd_retry_btn)
+            self.ui(self.refresh_stat)
 
     def _on_dl(self, **kw):
         done = kw.get("done", 0)
@@ -2604,12 +3605,13 @@ class App:
         uid = getattr(job, "uid", "") or self.secuid
         self.store.mark(uid, job.aid)
         self.store.save()
-        # 作品元数据：完整文案、发布时间、互动数、落地路径
-        try:
-            it = self.items.get(job.aid) or {}
-            self.meta.add(it, path=path, nick=it.get("nick") or self.nick, uid=uid)
-        except Exception:
-            pass
+        # 作品元数据只有抖音那条链路有，音频不去凑这个表
+        if self.source != "xm":
+            try:
+                it = self.items.get(job.aid) or {}
+                self.meta.add(it, path=path, nick=it.get("nick") or self.nick, uid=uid)
+            except Exception:
+                pass
         # 这个文件这次下成功了，待重试里如果有一模一样的地址就划掉
         try:
             if self.failq.count():
@@ -2620,7 +3622,8 @@ class App:
         try:
             # list.append 在 GIL 下是原子的，多个下载线程同时记不会串
             getattr(self, "_ok_kinds", []).append(
-                "v" if ext in (".mp4", ".webm", ".mov", ".flv") else "i")
+                "a" if ext in (".m4a", ".mp3", ".aac")
+                else ("v" if ext in (".mp4", ".webm", ".mov", ".flv") else "i"))
         except Exception:
             pass
 
@@ -2725,7 +3728,12 @@ class App:
     def show_help(self):
         messagebox.showinfo(
             tr("%s 使用说明") % APP_TITLE,
-            tr("① 添加要备份的账号（可以加很多个）\n"
+            tr("⓪ 先选内容源（① 卡片最上面两个按钮）\n"
+            "   · 抖音 · 视频 / 图文：走浏览器采集，要扫一次码登录；\n"
+            "   · 喜马拉雅 · 播客音频：只读专辑自己的公开 RSS，不用浏览器、不用登录、不碰付费墙；\n"
+            "     免费播客有 Feed，会员 / 付费专辑服务端直接返回空，本来就抓不到。\n"
+            "   · 音频原样存成 M4A（手机、电脑、剪辑软件都能直接放），不转码，不损失音质。\n\n"
+            "① 添加要备份的账号（可以加很多个）\n"
             "   · 直接打 Douyin 号（如 91718726759）或昵称 → 点「添加」，程序自己去搜；\n"
             "     搜到多个同名账号会弹窗让你选，绝不替你猜。\n"
             "   · 也可以粘主页链接或分享文案。\n"
@@ -2745,9 +3753,10 @@ class App:
             "   · 采完会跟主页上的作品数对一下，差得多的自动再采一遍；\n"
             "     下载失败的也会自动重试一次，两次都不行的才留给你点「重试失败项」。\n\n"
             "说明：\n"
-            "· 语言和深浅色直接点右上角那两个按钮，不用进菜单。\n"
-            "· 平时不联网，不经过任何服务器，不上传任何数据；\n"
-            "  只有点「检查更新」时才发一次 GET，不带标识、不传内容。\n"
+            "· 语言和深浅色直接点右上角那两个按钮。\n"
+            "· 抖音源平时不联网，不经过任何服务器，不上传任何数据；\n"
+            "  喜马拉雅源要联网：连 ximalaya.com 读专辑的公开 RSS、连 xmcdn.com 取音频；\n"
+            "  「检查更新」是唯一一次主动去 api.github.com 的请求，不带标识、不传内容。\n"
             "· 采集时别在那个浏览器窗口里手动滚动，会打断它。\n"
             "· 一次下太多（几百个）可能被 Douyin 限速，歇几分钟点「重试失败项」。"))
 
@@ -2948,6 +3957,19 @@ def _selfcheck():
             zh_word, en_word, len(_i.EN), THEME, get_lang()))
     except Exception as e:
         out.append("i18n 失败 %s: %s" % (type(e).__name__, e))
+
+    # ④ 喜马拉雅引擎：新加的模块在打包时最容易漏
+    try:
+        from engine import himalaya as _xm
+        ok_id = _xm.album_id("https://www.ximalaya.com/album/79488738?from=x") == "79488738"
+        out.append("himalaya 模块 ok，ID 解析%s" % ("对" if ok_id else "错"))
+        try:
+            _t, _tr = _xm.fetch_feed("79488738", timeout=10)
+            out.append("himalaya feed ok：《%s》%d 集" % (_t[:18], len(_tr)))
+        except Exception as e:
+            out.append("himalaya feed 失败 %s: %s" % (type(e).__name__, e))
+    except Exception as e:
+        out.append("himalaya 模块失败 %s: %s" % (type(e).__name__, e))
 
     # ④ tkinter 能不能建根
     try:
