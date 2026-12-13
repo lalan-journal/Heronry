@@ -711,6 +711,10 @@ EN = {
     "抖音采集用的是系统自带的 Edge，登录状态只存在本机这个目录里；喜马拉雅和 B 站都不用浏览器，也不需要登录。": "Douyin collection drives the built-in Edge; the login state lives only in this folder on your machine. Ximalaya and Bilibili need no browser and no login.",
     "本软件由个人开发，与抖音、哔哩哔哩、喜马拉雅及其运营方没有隶属、合作或授权关系。名字里出现平台名称，只是说明能处理哪个平台的内容，不带官方色彩，也没有得到平台的认可或推荐。": "This app is made by one person, with no affiliation, partnership or authorisation from Douyin, Bilibili or Ximalaya. Platform names appear only to say which platform's content it handles; they carry no official status, and no platform has endorsed or recommended it.",
     "只调 B 站的公开接口，不登录、不破解、不模拟客户端，不下载付费视频与充电专属内容。": "It only calls Bilibili's public endpoints: no login, no cracking, no client impersonation, and paid or members-only videos are not downloaded.",
+    "文件名": "File name",
+    "带日期": "date",
+    "带编号": "id",
+    "；同名时自动补编号，不会覆盖": "; same title gets an id appended, never overwritten",
 }
 
 
