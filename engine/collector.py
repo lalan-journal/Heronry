@@ -5,6 +5,12 @@ import re
 import threading
 import time
 
+try:                      # 日志也要跟着中英切换；万一取不到就退回中文原文
+    from i18n import tr
+except Exception:
+    def tr(s):
+        return s
+
 API_RE = re.compile(r"(/aweme/v[12]/web/|/aweme/v[12]/aweme/)")
 # 作品列表（作者主页）与"喜欢"列表是两个完全不同的接口：
 #   /aweme/v1/web/aweme/post/      → 该作者自己发的作品      ← 要的
@@ -29,12 +35,72 @@ SCROLL_JS = """
 })()
 """
 
+TOP_JS = """
+(function(){
+  try{
+    window.scrollTo(0, 0);
+    var ns = document.querySelectorAll('div');
+    for (var i=0;i<ns.length;i++){
+      var e = ns[i];
+      if (e.scrollHeight - e.clientHeight > 400 && e.clientHeight > 250){
+        e.scrollTop = 0;
+      }
+    }
+    return 1;
+  }catch(e){ return 0; }
+})()
+"""
+
+# 页面"到底了没有"的探针。判据不能只看它的自述文字——抖音主页里
+# 「暂时没有更多了」这句在其它标签页/模板里一直躺在 DOM 里，作品列表明明
+# 还有几十条也会读到，于是采 6 条就收工。所以这里改成量进度：
+#   滚动容器总高度、滚动位置、作品卡片数 —— 三个数有没有长。
+PROBE_JS = """
+(function(){
+  try{
+    var out = {csh: 0, cst: 0, cch: 0, dsh: 0, cards: 0, vh: 0, vw: 0};
+    var ns = document.querySelectorAll('div');
+    for (var i=0;i<ns.length;i++){
+      var e = ns[i];
+      if (e.clientHeight > 250 && e.scrollHeight - e.clientHeight > 300){
+        if (e.scrollHeight > out.csh){
+          out.csh = e.scrollHeight; out.cst = Math.round(e.scrollTop);
+          out.cch = e.clientHeight;
+        }
+      }
+    }
+    var de = document.documentElement;
+    out.dsh = de ? de.scrollHeight : 0;
+    if (!out.cst) { out.cst = Math.round(window.pageYOffset || 0); }
+    out.cards = document.querySelectorAll(
+      'a[href*="/video/"], a[href*="/note/"], li[data-e2e*="post"]').length;
+    out.vh = window.innerHeight || 0;
+    out.vw = window.innerWidth || 0;
+    return out;
+  }catch(e){ return {csh:0,cst:0,cch:0,dsh:0,cards:0,vh:0,vw:0}; }
+})()
+"""
+
 NO_MORE_JS = """
 (function(){
   try{
     var t = document.body ? document.body.innerText : '';
     return /暂时没有更多了|暂无更多|没有更多作品/.test(t);
   }catch(e){ return false; }
+})()
+"""
+
+# 主页上头写着"作品 43"这种数字。采集完拿它对一下，就知道有没有漏。
+# 只当"要不要再滚一会儿"的参考，读错了最多多滚几屏，不会少采。
+COUNT_JS = """
+(function(){
+  try{
+    var t = document.body ? document.body.innerText : '';
+    var m = t.match(/作品\\s*[:：]?\\s*([0-9][0-9,]*)/);
+    if (!m) { m = t.match(/([0-9][0-9,]*)\\s*作品/); }
+    if (!m) return 0;
+    return parseInt(String(m[1]).replace(/,/g, ''), 10) || 0;
+  }catch(e){ return 0; }
 })()
 """
 
@@ -96,6 +162,7 @@ class Collector:
         self.target_uid = target_uid   # 只收这个 sec_uid 的作品
         self.want = want               # post=作品列表 / favorite=喜欢列表
         self.dropped = 0               # 被过滤掉的条数（别人的作品）
+        self.author_total = 0          # 主页上显示的作品总数（用来判断采全了没有）
         self._req = {}          # requestId -> url
         self._body_q = queue.Queue()
         self._stop = threading.Event()
@@ -178,6 +245,14 @@ class Collector:
                         self.log("已识别作者 ID：%s…" % u0[:18])
                 except Exception:
                     pass
+            # 顺手记下作者的作品总数：接口里带着，比读页面文字准
+            if kind == "post":
+                try:
+                    at = int(((lst[0] or {}).get("author") or {}).get("aweme_count") or 0)
+                    if at > self.author_total:
+                        self.author_total = at
+                except Exception:
+                    pass
         elif not self.target_uid:
             # 未知接口又不知道目标作者是谁 → 无法判断归属，宁可不收
             self.dropped += len(lst)
@@ -234,38 +309,148 @@ class Collector:
             pass
         return "", href
 
-    def scroll_until_done(self, max_items=0, idle_rounds=7, tick=1.15):
+    def _probe(self):
+        try:
+            v = self.cdp.evaluate(PROBE_JS)
+        except Exception:
+            v = None
+        return v if isinstance(v, dict) else {}
+
+    def _wheel(self, probe):
+        """发一次真实的滚轮事件。
+
+        JS 里改 scrollTop 有时不触发页面自己的懒加载（抖音用的是观察者 +
+        滚动事件），发一个浏览器层面的滚轮更接近人手滚，命中率高得多。
+        两者都发，谁生效算谁的。
+        """
+        try:
+            w = int(probe.get("vw") or 0) or 1200
+            h = int(probe.get("vh") or 0) or 800
+            self.cdp.call("Input.dispatchMouseEvent", {
+                "type": "mouseWheel",
+                "x": w // 2, "y": h // 2,
+                "deltaX": 0, "deltaY": 1200,
+                "pointerType": "mouse",
+            }, timeout=8)
+        except Exception:
+            pass
+
+    def wait_for_list(self, timeout=25.0, log=None):
+        """等作品列表真的渲染出来再开始滚。
+
+        刚导航完就滚，列表容器还没挂上，滚的是空气——滚了几轮没有新数据，
+        就误判成"这个号只有几条"。
+        """
+        t0 = time.time()
+        logged = False
+        while time.time() - t0 < timeout:
+            p = self._probe()
+            if (p.get("cards") or 0) > 0 or (p.get("dsh") or 0) > 1500:
+                # 再给它一点时间把首屏那批接口发出去
+                time.sleep(0.8)
+                return True
+            if not logged and time.time() - t0 > 6:
+                if log:
+                    log(tr("等页面把作品列表渲染出来…"))
+                logged = True
+            time.sleep(0.5)
+        return False
+
+    def scroll_until_done(self, max_items=0, idle_rounds=12, tick=1.15,
+                          expect=0, grace_rounds=0, max_seconds=240,
+                          reset=False, quiet=False):
+        """滚到底为止。
+
+        判据只有一条：**加载进度有没有前进**。
+        进度 = 已采条数 / 滚动容器高度 / 文档高度 / 作品卡片数，任意一个变大。
+
+        两处和以前不同，都是实测踩出来的：
+        1. 不再信页面里那句「暂时没有更多了」——它一直躺在 DOM 里，
+           于是"60 个作品采 6 个"就收工了。只在条数够了或确实没进度时才停。
+        2. 停住不等于到底。停够 idle_rounds 轮且离主页显示的总数还差得远，
+           就**回到顶部再滚下来**重新触发一次加载（最多 6 次），而不是直接放弃。
+        """
         self._running = True
         self._stop.clear()
         stall = 0
-        last = self._n
-        rounds = 0
+        last_n = self._n
+        last_shape = None
+        kicks = 0
+        t0 = time.time()
+        want = expect or self.author_total
+        if not want:
+            try:
+                v = self.cdp.evaluate(COUNT_JS)
+                if isinstance(v, (int, float)) and v > 0:
+                    want = int(v)
+                    self.author_total = want
+            except Exception:
+                pass
+
+        if not self.wait_for_list(log=None if quiet else self.log):
+            if not quiet:
+                self.log(tr("页面作品列表迟迟没出来，先按现有的采"))
+
+        if reset:
+            try:
+                self.cdp.evaluate(TOP_JS)
+            except Exception:
+                pass
+            time.sleep(1.4)      # 回到顶部再落下来，等于重新触发一次懒加载
+
         self.on_status(total=self._n, running=True)
         while not self._stop.is_set():
-            rounds += 1
+            if want and self._n >= want:
+                break
+            if max_items and self._n >= max_items:
+                self.log(tr("已达到上限 %d 条，停止") % max_items)
+                break
+            p = self._probe()
+            self._wheel(p)
             try:
                 self.cdp.evaluate(SCROLL_JS)
             except Exception as e:
-                self.log("滚动异常：%s" % e)
+                self.log(tr("滚动异常：%s") % e)
                 break
             time.sleep(tick)
-            if self._n > last:
-                last = self._n
+
+            p = self._probe()
+            shape = (p.get("csh") or 0, p.get("dsh") or 0, p.get("cards") or 0)
+            moved = last_shape is not None and shape != last_shape
+            last_shape = shape
+            if self._n > last_n or moved:
+                last_n = self._n
                 stall = 0
             else:
                 stall += 1
             self.on_status(total=self._n, running=True, stall=stall)
-            if max_items and self._n >= max_items:
-                self.log("已达到上限 %d 条，停止" % max_items)
-                break
+
             if stall >= idle_rounds:
+                short = bool(want) and not max_items and (self._n + 2 < want)
+                if short and (time.time() - t0) < max_seconds and kicks < 3:
+                    kicks += 1
+                    if not quiet:
+                        self.log(tr("滚动停住了（已有 %d 条 / 主页显示 %d 条），"
+                                    "回到顶部重新触发第 %d 次…")
+                                 % (self._n, want, kicks))
+                    try:
+                        self.cdp.evaluate(TOP_JS)
+                    except Exception:
+                        pass
+                    time.sleep(1.6)
+                    stall = 0
+                    last_shape = None
+                    continue
                 break
-            if stall >= 2:
-                try:
-                    if self.cdp.evaluate(NO_MORE_JS):
-                        break
-                except Exception:
-                    pass
+            # 页面自己说"没有更多了"，只在条数已经对得上（或本来就不知道总数）时才作数
+            if stall >= 4 and stall % 4 == 0:
+                enough = (not want) or (self._n + 1 >= want)
+                if enough:
+                    try:
+                        if self.cdp.evaluate(NO_MORE_JS):
+                            break
+                    except Exception:
+                        pass
         self._running = False
         self.on_status(total=self._n, running=False, done=True)
         return list(self.items.values())
