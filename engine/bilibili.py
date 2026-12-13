@@ -359,11 +359,23 @@ def qh_name(q):
 
 def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
                date_from=None, date_to=None, skip_done=None, present=None,
-               by_month=False, log=None, stop=None, max_items=0):
+               by_month=False, log=None, stop=None, max_items=0,
+               name_date=True, name_id=False):
     """返回 (jobs, stat, base)
 
     entries 是 expand() 的产物（可能来自好几个视频 / 合集拼在一起）。
-    base 由调用方存进 _cur_base，用于 present_tails 判断文件真在不在。
+    base 给调用方存进 _cur_base，用于 present_files 判断文件真在不在。
+
+    present 传的是**文件名集合**（小写、带扩展名），不是编号尾巴：
+    同一个 cid 的音频和视频都叫 `xxx_307867.m4a` / `.mp4`，光看编号分不出格式，
+    换了「存什么」会被当成已下过。判据必须带上扩展名。
+
+    name_date / name_id 决定文件名要不要带日期前缀、编号后缀：
+      · 都不带 → `标题.m4a`
+      · 带日期 → `20261209_标题.m4a`（默认，便于按时间排）
+      · 带编号 → `标题_307867.m4a`
+    不带编号时，遇到同名（同目录已有同标题的另一条）才自动补编号，
+    保证不覆盖、不漏条。
     """
     say = log or (lambda *a: None)
     multi = len(entries) > 1
@@ -375,14 +387,20 @@ def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
                       "no_url": 0, "no_date": 0, "paid": 0, "failed": 0}
     lo, hi = _ms(date_from), _ms(date_to)
     kept = 0
-
+    taken = set(present or ())       # 盘上已有的 + 本批已排队的文件名
+    seen = set()                     # 同一个视频被加了两遍，只排一次
     for i, e in enumerate(entries, 1):
         if stop and stop():
             break
-        tid = "%s_%s" % (e.get("bvid") or "", e.get("cid") or "")
-        if not e.get("bvid") or not e.get("cid"):
+        bvid, cid = e.get("bvid") or "", e.get("cid") or ""
+        # 记录键必须带格式：下了音频再要视频是另一件事，不能算「下过」
+        tid = "%s_%s_%s" % (bvid, cid, mode)
+        if not bvid or not cid:
             stat["no_url"] += 1
             continue
+        if tid in seen:
+            continue
+        seen.add(tid)
         ct = _ms(e.get("ct"))
         if lo or hi:
             if not ct:
@@ -394,8 +412,23 @@ def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
             if hi and ct > hi:
                 stat["dated_out"] += 1
                 continue
-        if skip_done and uid and skip_done.is_done(uid, tid):
-            if present is None or str(e.get("cid"))[-6:] in present:
+        cid6 = str(cid)[-6:]
+        stem = _stem(e, name_date)
+        ext = "m4a" if mode == "audio" else "mp4"
+        plain = "%s.%s" % (stem, ext)
+        withid = "%s_%s.%s" % (stem, cid6, ext)
+        done = bool(skip_done and uid and skip_done.is_done(uid, tid))
+        if not done and skip_done and uid and present is not None:
+            # 2.4.0 时代强制带编号，记录键也没分格式。那些文件还在盘上的，
+            # 按「盘上有就算下过」认下来，别为了改个名再下一份。
+            if withid in taken and plain not in taken:
+                try:
+                    skip_done.mark(uid, tid)
+                except Exception:
+                    pass
+                done = True
+        if done:
+            if present is None or plain in taken or withid in taken:
                 stat["skipped_done"] += 1
                 continue
             stat["redownload"] += 1
@@ -420,13 +453,25 @@ def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
         if m.get("note"):
             say("  · %s" % m["note"])
 
-        head = "%s_%s_%s" % (_ymd(ct), clean(e.get("title"), 30),
-                             str(e.get("cid"))[-6:])
+        # 文件名：日期前缀 / 编号后缀都可选；不带编号时只在撞名才补
+        ext = m["ext"] or ext
+        plain = "%s.%s" % (stem, ext)
+        withid = "%s_%s.%s" % (stem, cid6, ext)
+        if name_id:
+            fname = withid
+        elif plain not in taken:
+            fname = plain
+        else:
+            # 撞名了就补编号；盘上本来就是这个带编号的名字也沿用，别另存一份
+            fname = withid
+        taken.add(fname)
+        head = fname[:-(len(ext) + 1)]
+
         if by_month and ct:
             folder = os.path.join(base, time.strftime("%Y-%m", time.localtime(ct / 1000.0)))
         else:
             folder = base
-        jobs.append(Job(url, os.path.join(folder, head + "." + m["ext"]), tid,
+        jobs.append(Job(url, os.path.join(folder, fname), tid,
                         e.get("title") or head, uid=uid))
         kept += 1
         # 连打接口容易被限速，取一条地址歇一下
@@ -440,6 +485,15 @@ def _ymd(ms):
         return time.strftime("%Y%m%d", time.localtime(int(ms) / 1000.0))
     except Exception:
         return "00000000"
+
+
+def _stem(e, name_date=True):
+    """一条的「不含编号、不含扩展名」的名字：默认 日期_标题"""
+    title = clean(e.get("title") or "", 30) or ("视频" + str(e.get("cid") or "")[-6:])
+    ymd = _ymd(_ms(e.get("ct")))
+    if name_date and ymd and ymd != "00000000":
+        return "%s_%s" % (ymd, title)
+    return title
 
 
 def span(entries):
