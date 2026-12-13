@@ -1,0 +1,471 @@
+"""B 站：单个视频 / 多 P / 合集，只取公开能看的那部分
+
+实测依据（2026-12-13，全部免登录，且用本程序自己的 urllib 复验过）：
+  · x/web-interface/view        给 bvid / aid / cid / pages / ugc_season / rights / pubdate
+  · x/player/playurl（DASH）    音频给三档：30216 = 64K、30232 = 132K、30280 = 192K
+                                视频流只给 360P / 480P（accept_quality 会列出 1080P，
+                                但 dash.video 里根本没有那些流，列着好看而已）
+  · x/player/playurl（fnval=1） 整段 mp4 直接给到 720P，**自带音轨、单文件**
+                                —— 前 1 MB 里 avc1 + mp4a + moov 齐全，边下边播
+  · b23.tv 短链                 200 跳到 /video/BVxxx/
+  · ugc_season                  合集的分章、每集 cid 与发布日全在 view 里
+
+明确不碰（都是实测撞过墙的，硬做只会时好时坏）：
+  · 1080P 及以上：未登录拿不到；登录后是视频轨 / 音频轨分离，还要 ffmpeg 合并
+  · UP 主主页整号：x/space/wbi/arc/search 的 WBI 签名算对了，仍返 -352 风控
+  · 番剧 / 影视：另一套 pgc 接口，地区限制 + 大会员
+  · 直播
+  · 付费 / 充电专属：rights.pay、rights.ugc_pay、is_upower_exclusive 能读出来，
+    直接跳过并在日志里说明，不去试绕
+
+所以这里不登录、不带 cookie、不模拟浏览器，只用公开 JSON 接口 + 公开 CDN。
+"""
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from .downloader import Job, clean
+
+API = "https://api.bilibili.com"
+UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+      "(KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36")
+REF = "https://www.bilibili.com"
+
+# 音频档位：B 站自己的三条流，不用转码
+AUDIO_KBPS = {64: 30216, 132: 30232, 192: 30280}
+# 视频档位：走 durl 整段 mp4，qn 是 B 站的老清晰度编号。
+# 实测（2026-12-13）：qn=64 实得 720P、qn=32 实得 360P —— 中间那档 480P
+# 在 durl 通道上根本不给（要 480P 只能走 DASH，那就没音轨了，得 ffmpeg 合）。
+# 所以界面上只摆 720P / 360P 两档，不摆一个拿不到的 480P 骗人。
+VIDEO_QN = {720: 64, 360: 16}
+
+BV_RE = re.compile(r"(BV[0-9A-Za-z]{10})")
+AV_RE = re.compile(r"(?:^|[^0-9A-Za-z])av(\d{3,})", re.I)
+SHORT_RE = re.compile(r"https?://(?:b23\.tv|bili2233\.cn)/[A-Za-z0-9]+", re.I)
+PAGE_RE = re.compile(r"[?&]p=(\d+)")
+
+
+# ===================== 认输入 =====================
+
+def parse_inputs(text):
+    """一段文本里能认出几个 B 站视频，返回 [{"bvid":...} | {"short":...}]，带去重
+
+    认这几种（顺序有讲究：先短链，再 BV，再 av）：
+      https://www.bilibili.com/video/BV1GJ411x7h7/?spm_id_from=333
+      BV1GJ411x7h7
+      av80433022
+      https://b23.tv/AbCdEf
+      【某个标题】 https://b23.tv/AbCdEf （分享文案）
+    """
+    s = str(text or "")
+    out, seen = [], set()
+    if not s.strip():
+        return out
+
+    keep = []                       # 先把短链抠出来，否则后面的 BV 正则会把跳转后的也认一遍
+    for m in SHORT_RE.finditer(s):
+        u = m.group(0)
+        if u in seen:
+            continue
+        seen.add(u)
+        out.append({"short": u})
+        keep.append(u)
+    rest = s
+    for u in keep:
+        rest = rest.replace(u, " ")
+
+    for m in BV_RE.finditer(rest):
+        b = m.group(1)
+        if b in seen:
+            continue
+        seen.add(b)
+        out.append({"bvid": b})
+
+    for m in AV_RE.finditer(rest):
+        a = m.group(1)
+        if ("av" + a) in seen:
+            continue
+        seen.add("av" + a)
+        out.append({"aid": a})
+    return out
+
+
+def page_of(text):
+    """链接里的 ?p=3 → 3（只下这一 P）；没有返回 0"""
+    m = PAGE_RE.search(str(text or ""))
+    try:
+        return int(m.group(1)) if m else 0
+    except Exception:
+        return 0
+
+
+def _req(url, timeout=20):
+    r = urllib.request.Request(url, headers={
+        "User-Agent": UA,
+        "Referer": REF,
+        "Accept": "application/json, text/plain, */*",
+        "Accept-Language": "zh-CN,zh;q=0.9",
+    })
+    with urllib.request.urlopen(r, timeout=timeout) as resp:
+        return resp.read()
+
+
+def _api(path, params, timeout=20):
+    """调一次 JSON 接口，code 不为 0 一律抛中文错误"""
+    url = API + path
+    if params:
+        url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
+    try:
+        raw = _req(url, timeout)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError("请求被拒：HTTP %d" % e.code)
+    except urllib.error.URLError as e:
+        raise RuntimeError("网络错误：%s" % (getattr(e, "reason", e),))
+    try:
+        d = json.loads(raw.decode("utf-8", "replace"))
+    except Exception:
+        raise RuntimeError("接口返回的不是 JSON（可能被风控拦了）")
+    code = d.get("code")
+    if code == 0:
+        return d.get("data") or {}
+    raise RuntimeError(_code_msg(code, d.get("message")))
+
+
+def _code_msg(code, msg):
+    if code == -400:
+        return "参数不对（%s）" % (msg or code)
+    if code == -404:
+        return "视频不存在或已被删"
+    if code in (-403, -412):
+        return "被 B 站拦了（%s），过一会儿再试" % (msg or code)
+    if code == 62002:
+        return "稿件不可见（私密 / 已删 / 审核中）"
+    if code in (87007, 87008):
+        return "付费或充电专属内容，不下载"
+    if code == -10403:
+        return "地区限制，这个视频在本机所在的网络看不了"
+    return "B 站返回错误 %s（%s）" % (code, msg or "")
+
+
+def resolve_short(url, timeout=20):
+    """b23.tv 短链 → 真实地址里的 BV 号；解析不出来返回 ''"""
+    try:
+        r = urllib.request.Request(url, headers={"User-Agent": UA, "Referer": REF})
+        with urllib.request.urlopen(r, timeout=timeout) as resp:
+            final = resp.geturl() or ""
+    except urllib.error.HTTPError as e:
+        # 有些短链直接 302，urlopen 跟随后仍可能抛，尽量从 location 里捞
+        final = (getattr(e, "url", "") or "")
+    except Exception:
+        return ""
+    m = BV_RE.search(final)
+    return m.group(1) if m else ""
+
+
+# ===================== 元数据 =====================
+
+def view(bvid="", aid="", timeout=20):
+    """取一次视频信息（含 pages / ugc_season / rights）"""
+    p = {"bvid": bvid} if bvid else {"aid": str(aid)}
+    return _api("/x/web-interface/view", p, timeout)
+
+
+def expand(v):
+    """把 view 的返回摊成待下载条目，返回 (条目列表, 用哪个标题当目录名)
+
+    哪一级优先：
+      有合集（ugc_season）→ 合集的分章全要（一个合集就是一个系列，几十集一起下）
+      多 P（pages > 1）   → 每 P 一条
+      单 P                → 就一条
+
+    条目：{"bvid","cid","title","ct"(秒，统一换算成毫秒在 build_jobs 里做),"no"}
+    """
+    vid = v.get("bvid") or ""
+    pub = int(v.get("pubdate") or 0)
+    out = []
+
+    season = v.get("ugc_season") or {}
+    secs = season.get("sections") or []
+    eps = []
+    for sec in secs:
+        for ep in (sec.get("episodes") or []):
+            eps.append(ep)
+    if eps:
+        for ep in eps:
+            arc = ep.get("arc") or {}
+            # 合集里的 page 是个 dict（{cid, page, part...}），不是一个数字
+            pg = ep.get("page")
+            no = int((pg.get("page") if isinstance(pg, dict) else (pg or 0)) or 0)
+            out.append({
+                "bvid": ep.get("bvid") or vid,
+                "cid": ep.get("cid") or (pg.get("cid") if isinstance(pg, dict) else 0) or 0,
+                "title": (ep.get("title") or "").strip(),
+                "ct": int(arc.get("pubdate") or pub or 0),
+                "no": no,
+            })
+        return out, (season.get("title") or v.get("title") or vid).strip()
+
+    pages = v.get("pages") or []
+    if len(pages) <= 1:
+        return [{
+            "bvid": vid,
+            "cid": v.get("cid") or 0,
+            "title": (v.get("title") or "").strip(),
+            "ct": pub,
+            "no": 1,
+        }], (v.get("title") or vid).strip()
+
+    for p in pages:
+        out.append({
+            "bvid": vid,
+            "cid": p.get("cid") or 0,
+            "title": (p.get("part") or ("P%s" % p.get("page"))).strip(),
+            "ct": pub,
+            "no": int(p.get("page") or 0),
+        })
+    return out, (v.get("title") or vid).strip()
+
+
+def paid_reason(v):
+    """付费 / 充电专属返回原因文字，能下返回 ''"""
+    rt = v.get("rights") or {}
+    try:
+        if int(rt.get("pay") or 0):
+            return "付费视频，不下载"
+        if int(rt.get("ugc_pay") or 0):
+            return "付费视频，不下载"
+    except Exception:
+        pass
+    if v.get("is_upower_exclusive"):
+        return "充电专属视频，不下载"
+    return ""
+
+
+# ===================== 取真实媒体地址 =====================
+
+def _ms(sec):
+    """B 站的 pubdate 是 10 位秒；app 那边 parse_date 给的也是秒，
+    但喜马拉雅那条用的是毫秒 —— 统一在这里做成毫秒，两边都认。"""
+    try:
+        sec = int(sec or 0)
+    except Exception:
+        return 0
+    if 0 < sec < 100000000000:
+        return sec * 1000
+    return sec
+
+
+def pick_audio(dash, kbps=132):
+    """在 dash.audio 里挑最接近想要的那条；要不到就退到最高的可用档"""
+    auds = []
+    for a in (dash.get("audio") or []):
+        try:
+            auds.append((int(a.get("id") or 0), a))
+        except Exception:
+            continue
+    if not auds:
+        return None
+    want = AUDIO_KBPS.get(int(kbps or 132), 30232)
+    for q, a in auds:
+        if q == want:
+            return a
+    # 没有这一档：取不超过想要的最高一档；都不行就取最低的
+    below = [(q, a) for q, a in auds if q <= want]
+    if below:
+        return max(below, key=lambda x: x[0])[1]
+    return min(auds, key=lambda x: x[0])[1]
+
+
+def _pick_url(main, backups):
+    """在 baseUrl 与 backupUrl 里挑一条真能跑的
+
+    实测（2026-12-13）：主地址经常指向 PCDN 边缘节点（如 *.mountaintoys.cn），
+    对本程序这种「一次性拉整段」的客户端只有 ~35 KB/s；而 backupUrl 里的
+    upos 官方镜像能到 6 MB/s，差一百多倍。所以 upos 排前面、主地址垫底兜底。
+    """
+    cands = list(backups or [])
+    upos = [u for u in cands if "upos" in u]
+    other = [u for u in cands if "upos" not in u]
+    order = upos + ([main] if main else []) + other
+    return order[0] if order else ""
+
+
+def media(bvid, cid, mode="audio", quality=132, timeout=25):
+    """取一条可下的地址，返回 {"url","ext","kbps"/"qh","size"}，失败抛 RuntimeError
+
+    mode = "audio"：走 DASH，拿 B 站自己的 AAC 音频流（不转码，直接存 .m4a）
+    mode = "video"：走 durl，拿整段 mp4（自带音轨，不用合并）
+    """
+    if not bvid or not cid:
+        raise RuntimeError("缺 bvid / cid")
+
+    if mode == "audio":
+        d = _api("/x/player/playurl",
+                 {"bvid": bvid, "cid": cid, "qn": 127, "fnval": 4048, "fourk": 1}, timeout)
+        dash = d.get("dash") or {}
+        a = pick_audio(dash, quality)
+        if not a:
+            # 极老的视频没有 DASH，退到整段 mp4，事后再当音频用也能播
+            d2 = _api("/x/player/playurl",
+                      {"bvid": bvid, "cid": cid, "qn": 64, "fnval": 1}, timeout)
+            durl = d2.get("durl") or []
+            if not durl:
+                raise RuntimeError("这个视频没有可下的音频流")
+            d0 = durl[0]
+            return {"url": _pick_url(d0.get("url") or "",
+                                     d0.get("backup_url") or d0.get("backupUrl") or []),
+                    "ext": "mp4", "kbps": 0,
+                    "note": "这个视频没有单独的音频流，按整段 mp4 存（一样能听）",
+                    "size": sum(int(x.get("size") or 0) for x in durl)}
+        qid = int(a.get("id") or 0)
+        kbps = {v: k for k, v in AUDIO_KBPS.items()}.get(qid, 0)
+        dur = int(dash.get("duration") or 0) or int(d.get("timelength") or 0) // 1000
+        bw = int(a.get("bandwidth") or 0)
+        main = a.get("baseUrl") or a.get("base_url") or ""
+        baks = a.get("backupUrl") or a.get("backup_url") or []
+        return {"url": _pick_url(main, baks),
+                "ext": "m4a", "kbps": kbps,
+                "size": int(bw * dur / 8) if (bw and dur) else 0,
+                "backup": [main] if main and _pick_url(main, baks) != main else []}
+
+    qn = VIDEO_QN.get(int(quality or 720), 64)
+    d = _api("/x/player/playurl",
+             {"bvid": bvid, "cid": cid, "qn": qn, "fnval": 1}, timeout)
+    durl = d.get("durl") or []
+    if not durl:
+        raise RuntimeError("这个视频没有可下的视频流")
+    if len(durl) > 1:
+        # 分段下发（老视频偶见）。直接拼 mp4 会坏，宁可说清楚也不给个坏文件
+        raise RuntimeError("这个视频是分 %d 段下发的，本版只能存单段，换个视频或等后续" % len(durl))
+    d0 = durl[0]
+    main = d0.get("url") or ""
+    baks = d0.get("backup_url") or d0.get("backupUrl") or []
+    return {"url": _pick_url(main, baks),
+            "ext": "mp4",
+            "qh": int(d.get("quality") or 0),
+            "size": int(d0.get("size") or 0)}
+
+
+def qh_name(q):
+    return {112: "1080P+", 80: "1080P", 74: "720P60", 64: "720P",
+            32: "480P", 16: "360P"}.get(int(q or 0), "%sP" % q if q else "?")
+
+
+# ===================== 组装下载任务 =====================
+
+def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
+               date_from=None, date_to=None, skip_done=None, present=None,
+               by_month=False, log=None, stop=None, max_items=0):
+    """返回 (jobs, stat, base)
+
+    entries 是 expand() 的产物（可能来自好几个视频 / 合集拼在一起）。
+    base 由调用方存进 _cur_base，用于 present_tails 判断文件真在不在。
+    """
+    say = log or (lambda *a: None)
+    multi = len(entries) > 1
+    base = os.path.join(download_root, "B站")
+    if multi:
+        base = os.path.join(base, clean(title or "B站", 40))
+
+    jobs, stat = [], {"dated_out": 0, "skipped_done": 0, "redownload": 0,
+                      "no_url": 0, "no_date": 0, "paid": 0, "failed": 0}
+    lo, hi = _ms(date_from), _ms(date_to)
+    kept = 0
+
+    for i, e in enumerate(entries, 1):
+        if stop and stop():
+            break
+        tid = "%s_%s" % (e.get("bvid") or "", e.get("cid") or "")
+        if not e.get("bvid") or not e.get("cid"):
+            stat["no_url"] += 1
+            continue
+        ct = _ms(e.get("ct"))
+        if lo or hi:
+            if not ct:
+                stat["no_date"] += 1
+                continue
+            if lo and ct < lo:
+                stat["dated_out"] += 1
+                continue
+            if hi and ct > hi:
+                stat["dated_out"] += 1
+                continue
+        if skip_done and uid and skip_done.is_done(uid, tid):
+            if present is None or str(e.get("cid"))[-6:] in present:
+                stat["skipped_done"] += 1
+                continue
+            stat["redownload"] += 1
+
+        if max_items and kept >= max_items:
+            break
+        if len(entries) > 3:
+            say("  [%d/%d] 取地址：%s" % (i, len(entries), (e.get("title") or "")[:34]))
+        try:
+            m = media(e["bvid"], e["cid"], mode, quality)
+        except RuntimeError as ex:
+            stat["failed"] += 1
+            msg = str(ex)
+            if "付费" in msg or "充电" in msg:
+                stat["paid"] += 1
+            say("  ✗ %s：%s" % ((e.get("title") or "")[:30], msg))
+            continue
+        url = m.get("url") or ""
+        if not url:
+            stat["no_url"] += 1
+            continue
+        if m.get("note"):
+            say("  · %s" % m["note"])
+
+        head = "%s_%s_%s" % (_ymd(ct), clean(e.get("title"), 30),
+                             str(e.get("cid"))[-6:])
+        if by_month and ct:
+            folder = os.path.join(base, time.strftime("%Y-%m", time.localtime(ct / 1000.0)))
+        else:
+            folder = base
+        jobs.append(Job(url, os.path.join(folder, head + "." + m["ext"]), tid,
+                        e.get("title") or head, uid=uid))
+        kept += 1
+        # 连打接口容易被限速，取一条地址歇一下
+        if len(entries) > 3:
+            time.sleep(0.35)
+    return jobs, stat, base
+
+
+def _ymd(ms):
+    try:
+        return time.strftime("%Y%m%d", time.localtime(int(ms) / 1000.0))
+    except Exception:
+        return "00000000"
+
+
+def span(entries):
+    """条目里最早 ~ 最晚的发布日期，'YYYY-MM-DD ~ YYYY-MM-DD'；没有返回 ''"""
+    cts = [_ms(e.get("ct")) for e in entries]
+    cts = [c for c in cts if c]
+    if not cts:
+        return ""
+    f = lambda c: time.strftime("%Y-%m-%d", time.localtime(c / 1000.0))
+    lo, hi = f(min(cts)), f(max(cts))
+    return lo if lo == hi else "%s ~ %s" % (lo, hi)
+
+
+def selfcheck():
+    """不建窗口的自检：真连一次接口，确认 B 站这条路还通
+
+    发版前跑 `Heronry.exe --selfcheck bili` 用得到；平时也用来发现
+    「接口改版了」这种只有联网才知道的事。
+    """
+    lines = []
+    v = view("BV1GJ411x7h7")
+    lines.append("view ok：%s（%d 秒）" % ((v.get("title") or "")[:30], int(v.get("duration") or 0)))
+    eps, t = expand(v)
+    lines.append("expand ok：%d 条 / 目录名 %s" % (len(eps), t[:30]))
+    m = media(eps[0]["bvid"], eps[0]["cid"], "audio", 132)
+    lines.append("audio ok：%s %sK %d 字节" % (m["ext"], m.get("kbps"), m.get("size") or 0))
+    mv = media(eps[0]["bvid"], eps[0]["cid"], "video", 720)
+    lines.append("video ok：%s %s %d 字节" % (mv["ext"], qh_name(mv.get("qh")), mv.get("size") or 0))
+    return lines
