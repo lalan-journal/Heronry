@@ -258,6 +258,25 @@ def present_tails(base):
     return tails
 
 
+def present_files(base):
+    """扫目标目录，收集文件名（小写、带扩展名）。
+
+    B 站要用这个而不是 present_tails：同一个 cid 的音频和视频分别叫
+    `xxx_307867.m4a` 和 `xxx_307867.mp4`，光看编号尾巴分不出格式，
+    换了「存什么」会把没下的那种也当成已下过。
+    """
+    names = set()
+    if not base or not os.path.isdir(base):
+        return names
+    for root, dirs, files in os.walk(base):
+        depth = root[len(base):].count(os.sep)
+        if depth >= 2:
+            dirs[:] = []
+        for f in files:
+            names.add(f.lower())
+    return names
+
+
 def build_jobs(items, download_root, nick, uid, types="all", skip_done=None,
                date_from=None, date_to=None, by_month=False, present=None):
     """返回 (jobs, stat)
