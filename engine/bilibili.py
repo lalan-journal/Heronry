@@ -448,8 +448,17 @@ def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
         withid = "%s_%s.%s" % (stem, cid6, ext)
 
         def has(name):
-            """盘上和本批里都按小写比 —— Windows 不分大小写，英文标题常带大写"""
-            return name.lower() in taken
+            """盘上和本批里都按小写比 —— Windows 不分大小写，英文标题常带大写
+
+            转成 MP3 之后原 M4A 会被删掉，盘上只剩同名 .mp3。
+            那也算「这条下过」，否则每跑一次就重下一份。
+            """
+            low = name.lower()
+            if low in taken:
+                return True
+            if mode == "audio" and low.endswith(".m4a"):
+                return low[:-4] + ".mp3" in taken
+            return False
 
         done = bool(skip_done and uid and skip_done.is_done(uid, tid))
         if not done and skip_done and uid and present is not None:
