@@ -8,6 +8,7 @@ hiddenimports += ['i18n', 'winreg', 'ssl', '_ssl', 'http.client',
                   'urllib.request', 'urllib.error', 'urllib.parse',
                   'socket', 'base64', 'csv',
                   'subprocess', 'queue', 'shutil', 'wave', 'struct', 'math',
+                  'zlib', 'hashlib',
                   'tkinter', 'tkinter.ttk', 'tkinter.filedialog', 'tkinter.messagebox']
 
 
