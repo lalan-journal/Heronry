@@ -9,6 +9,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import sys
 import threading
 import time
@@ -19,7 +20,8 @@ from tkinter import ttk, filedialog, messagebox
 from engine import CDP
 from engine.browser import Browser, find_browser, load_cookies, save_cookies
 from engine.collector import Collector
-from engine.downloader import Downloader, build_jobs, clean, default_download_dir
+from engine.downloader import (Downloader, build_jobs, clean, default_download_dir,
+                               present_tails)
 from engine.failq import FailQueue
 from engine.meta import Meta
 from engine.store import Store, app_dir
@@ -27,17 +29,20 @@ from engine.vault import Vault
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.1.1"
+VERSION = "2.2.2"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
-SITE_URL = "https://lalan-journal.github.io/"
+# 兰兰软件集（主号）：所有工具都在这儿，用户点一下有更多选择
+SITE_URL = "https://podcatcher962.github.io/"
 API_LATEST = "https://api.github.com/repos/%s/releases/latest" % REPO
 RELEASES_URL = REPO_URL + "/releases/latest"
 
-# 只放行这两个前缀，别的地址一律不打开
+# 只放行这两个账号名下的地址，别的一律不打开
 ALLOW_PREFIX = ("https://github.com/lalan-journal",
-                "https://lalan-journal.github.io/")
+                "https://lalan-journal.github.io/",
+                "https://github.com/podcatcher962",
+                "https://podcatcher962.github.io/")
 
 # ---------- 配色 ----------
 # 两套调色板：名字不变，只换值。切主题就是改这批全局值 + 重建一次界面。
@@ -159,6 +164,10 @@ def extract_url(text):
     if m:
         return "https://" + m.group(0)
     return ""
+
+
+# 一次粘多个账号时的分隔符：中英文逗号、顿号、分号、换行都用
+SPLIT_RE = re.compile(r"[，,、;；\n\r]+")
 
 
 class UserPicker(tk.Toplevel):
@@ -888,7 +897,7 @@ class AboutWindow(tk.Toplevel):
         self._btn_up = app._btn(row, tr("升级"), self._upgrade, "ghost")
         self._btn_up.pack(side="left")
         self._btn_up.configure(state="disabled", disabledforeground=DISABLED)
-        app._btn(row, tr("更多小工具"), lambda: app._open_url(SITE_URL),
+        app._btn(row, tr("打开兰兰软件集"), lambda: app._open_url(SITE_URL),
                  "normal").pack(side="left", padx=(8, 0))
 
         tk.Label(pad, textvariable=self._upd, bg=BG, fg=ORANGE, font=FONT_S,
@@ -909,7 +918,7 @@ class AboutWindow(tk.Toplevel):
                      justify="left", wraplength=wrap).pack(fill="x", pady=gap)
 
         para(tr("把 Douyin 账号主页上公开可见的作品（视频、图文）存到你自己电脑里，"
-             "按日期归档，下过的自动跳过，多账号排队。"), gap=(0, 8))
+             "按日期归档，下过的自动跳过，多账号排队，没下全的会自己补一遍。"), gap=(0, 8))
         para(tr("平时不联网。只有你点「检查更新」时，程序才发一次 GET 到 "
              "api.github.com，不带标识、不传任何内容。"), gap=(0, 8))
         para(tr("采集时用的是系统自带的 Edge，登录状态只存在本机这个目录里。"),
@@ -1083,6 +1092,14 @@ class App:
         if width:
             b.configure(width=width)
         return b
+
+    def _pill(self, parent, text, cmd):
+        """顶栏上的小胶囊开关（语言 / 主题），比菜单里的单选更显眼"""
+        return tk.Button(parent, text=text, command=cmd, bg=PANEL, fg=FG,
+                         activebackground=PANEL2, activeforeground=CYAN,
+                         relief="flat", bd=0, font=FONT_S, cursor="hand2",
+                         padx=11, pady=4, highlightthickness=1,
+                         highlightbackground=LINE, highlightcolor=LINE)
 
     def _entry(self, parent, var, width=None, show=None):
         e = tk.Entry(parent, textvariable=var, bg=PANEL2, fg=FG, insertbackground=CYAN,
@@ -1286,18 +1303,34 @@ class App:
         except Exception:
             pass
 
-        # 顶栏
+        # ---------- 顶栏：品牌名 + 语言/主题开关 ----------
+        # 开关直接摆在标题栏上：不进菜单也能看见，看不懂中文菜单的人也能切
         top = tk.Frame(root, bg=BG)
-        top.pack(fill="x", padx=16, pady=(12, 6))
+        top.pack(fill="x", padx=16, pady=(12, 0))
         tk.Label(top, text="Heronry", bg=BG, fg=CYAN, font=FONT_T).pack(side="left")
-        tk.Label(top, text=tr("内容备份"), bg=BG, fg=FG, font=FONT_T).pack(side="left", padx=(8, 0))
-        tk.Label(top, text=tr("本地运行 · 仅「检查更新」时联网一次"), bg=BG, fg=MUTED,
-                 font=FONT_S).pack(side="left", padx=10)
-        self._btn(top, tr("关于"), self.open_about, "ghost").pack(side="right")
-        self._btn(top, tr("免责"), self.open_disclaimer, "ghost").pack(side="right", padx=(0, 8))
-        self._btn(top, tr("使用说明"), self.show_help, "ghost").pack(side="right", padx=(0, 8))
-        self._btn(top, tr("作品库"), self.open_works, "normal").pack(side="right", padx=(0, 8))
-        self._btn(top, tr("账号库"), self.open_vault, "primary").pack(side="right", padx=(0, 8))
+        tk.Label(top, text=tr("短视频 · 音频备份"), bg=BG, fg=FG,
+                 font=FONT_T).pack(side="left", padx=(8, 0))
+
+        # 按钮上写的是"点一下会变成什么"，不是"现在是什么"。
+        # 语言：中文界面显示 EN，英文界面显示 中文
+        self._pill(top, "EN" if get_lang() == "zh" else "中文",
+                   lambda: self.switch_lang("en" if get_lang() == "zh" else "zh")
+                   ).pack(side="right")
+        # 主题：深色界面显示「浅色」，浅色界面显示「深色」
+        self._pill(top, tr("浅色") if THEME == "dark" else tr("深色"),
+                   lambda: self.switch_theme("light" if THEME == "dark" else "dark")
+                   ).pack(side="right", padx=(0, 6))
+
+        # 第二行：功能条
+        bar = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
+        bar.pack(fill="x", padx=16, pady=(9, 9))
+        tk.Label(bar, text=tr("本地运行 · 仅「检查更新」时联网一次"), bg=PANEL, fg=MUTED,
+                 font=FONT_S).pack(side="left", padx=12, pady=8)
+        self._btn(bar, tr("关于"), self.open_about, "ghost").pack(side="right", padx=(0, 8), pady=5)
+        self._btn(bar, tr("免责"), self.open_disclaimer, "ghost").pack(side="right", padx=(0, 6), pady=5)
+        self._btn(bar, tr("使用说明"), self.show_help, "ghost").pack(side="right", padx=(0, 6), pady=5)
+        self._btn(bar, tr("作品库"), self.open_works, "normal").pack(side="right", padx=(0, 6), pady=5)
+        self._btn(bar, tr("账号库"), self.open_vault, "primary").pack(side="right", padx=(0, 8), pady=5)
 
         # ---------- ① 账号列表 ----------
         card1, body1, head1 = self._card(root, tr("① 添加要备份的账号（可以加多个）"))
@@ -1315,7 +1348,9 @@ class App:
         self.btn_add.pack(side="left", padx=(8, 0))
 
         tk.Label(body1, text=tr("粘主页链接 / 分享文案，或直接打 Douyin 号、昵称（如 91718726759）"),
-                 bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 5))
+                 bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 2))
+        tk.Label(body1, text=tr("多个账号可以用逗号或换行隔开，一次全加进来"),
+                 bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 5))
 
         # 剪贴板里发现 Douyin 链接时，这里冒出一条可点的提示（不弹窗、不抢焦点）
         self.clip_bar = tk.Label(body1, text="", bg=PANEL2, fg=CYAN, font=FONT_S,
@@ -1799,6 +1834,11 @@ class App:
             messagebox.showerror(tr("缺少浏览器"), tr("没有找到 Microsoft Edge 或 Chrome。\n"
                                               "本程序借浏览器完成采集，请先安装 Edge（Windows 一般自带）。"))
             return
+        # 一次粘了好几行、或者用逗号隔开 → 批量加，不用一个个粘贴再点添加
+        parts = [s.strip() for s in SPLIT_RE.split(text) if s.strip()]
+        if len(parts) > 1:
+            self._add_many(parts)
+            return
         url = extract_url(text)
         if url:
             m = re.search(r"/user/([A-Za-z0-9_\-]+)", url)
@@ -1812,6 +1852,64 @@ class App:
         self.btn_add.configure(state="disabled")
         self.set_status(tr("正在搜索「%s」…") % text, ORANGE, True)
         threading.Thread(target=self._search_thread, args=(text,), daemon=True).start()
+
+    def _add_many(self, parts):
+        """一次加多个：链接当场就位，昵称 / 号排队去搜，末尾报一次总数"""
+        quick, need = [], []
+        for p in parts:
+            u = extract_url(p)
+            if u:
+                m = re.search(r"/user/([A-Za-z0-9_\-]+)", u)
+                if m:
+                    quick.append({"nick": "", "uid": m.group(1), "uniq": "", "src": ""})
+                else:
+                    quick.append({"nick": "", "uid": "", "uniq": "", "src": u})
+            else:
+                need.append(p)
+        for u in quick:
+            self._add_account(u)
+        self.url_var.set("")
+        if not need:
+            self.set_status(tr("已添加 %d 个") % len(quick), GREEN)
+            return
+        self.log(tr("一次收到 %d 个：%d 个是链接、直接加好；剩下 %d 个要搜名字，正在查…")
+                 % (len(parts), len(quick), len(need)))
+        self.btn_add.configure(state="disabled")
+        threading.Thread(target=self._resolve_many_thread, args=(need,), daemon=True).start()
+
+    def _resolve_many_thread(self, kws):
+        """批量搜名字：挨个来，搜不到就跳过，不打断后面的"""
+        total = len(kws)
+        hit = 0
+        try:
+            if not self._ensure_browser():
+                return
+            from engine.search import search_users
+            for i, kw in enumerate(kws, 1):
+                if self.stop_flag:
+                    break
+                self.ui(lambda i=i, kw=kw: self.set_status(
+                    tr("正在查 %d/%d：%s") % (i, total, kw), CYAN, True))
+                try:
+                    with self._search_lock:
+                        users = search_users(self.cdp, kw, log=self.log)
+                except Exception as ex:
+                    self.log(tr("「%s」搜索出错：%s") % (kw, ex))
+                    continue
+                pick = self._best_match(users, {"value": kw, "label": ""})
+                if not pick:
+                    self.log(tr("✗「%s」没搜到，跳过（同名 %d 个，可以单个粘主页链接）")
+                             % (kw, len(users or [])))
+                    continue
+                hit += 1
+                self.ui(lambda p=pick: self._add_account(p))
+                time.sleep(0.2)
+        except Exception as e:
+            self.log(tr("批量添加出错：%s") % e)
+        finally:
+            self.ui(lambda: self.btn_add.configure(state="normal"))
+            self.ui(lambda: self.set_status(tr("批量添加完成：新增 %d 个") % hit, GREEN))
+            self.log(tr("批量添加完成：新增 %d 个") % hit)
 
     # ---------- 剪贴板 ----------
     def _is_foreground(self):
@@ -2014,6 +2112,7 @@ class App:
             self.log(tr("启动专用浏览器（独立配置，不影响你平时的浏览器）"))
             self.browser = Browser("https://www.douyin.com/", log=self.log)
             ws = self.browser.start()
+            self.log(tr("浏览器已就绪，接管调试端口"))
             self.cdp = CDP(ws)
             self.cdp.call("Page.enable", {})
             self.cdp.call("Runtime.enable", {})
@@ -2121,6 +2220,16 @@ class App:
 
             if attempt:
                 self.log(tr("这个号没采到东西，刷新页面再来一次…"))
+
+            # 监听必须装在导航之前。
+            # 抖音主页一打开就把作品列表那批接口发完了（首屏 + 预取），
+            # 等页面读完再装监听，那几批响应早就过去了、取不到 body，
+            # 结果就是「60 个作品只采到 6 个」。实测：先装监听后导航，60/60 一次采全。
+            col = Collector(self.cdp, on_items=self._on_items, on_status=self._on_status,
+                            log=self.log, target_uid=uid0, want=self.want_var.get())
+            col.install()
+            self.collector = col
+
             try:
                 if attempt == 0:
                     self.cdp.call("Page.navigate", {"url": url}, timeout=25)
@@ -2135,8 +2244,6 @@ class App:
             self._wait_ready()
 
             uid = uid0
-            col = Collector(self.cdp, on_items=self._on_items, on_status=self._on_status,
-                            log=self.log, target_uid=uid, want=self.want_var.get())
             if not uid:
                 for _ in range(3):
                     got, _h = col.current_secuid()
@@ -2152,8 +2259,6 @@ class App:
                 else:
                     self.log(tr("读不到这个账号的 ID，可能是短链失效或页面没加载出来"))
             col.target_uid = uid
-            col.install()
-            self.collector = col
             try:
                 self.cdp.call("Page.bringToFront", {})
             except Exception:
@@ -2161,9 +2266,28 @@ class App:
 
             self.ui(lambda: self.set_status(tr("采集中…"), CYAN, True))
             self.log(tr("开始滚动采集，请勿在这个窗口里手动操作"))
-            col.scroll_until_done(max_items=mx, idle_rounds=9)
+            col.scroll_until_done(max_items=mx, idle_rounds=10, max_seconds=240)
 
             items = list(col.items.values())
+            # 采完先对个数：主页上写着"作品 43"，真采到 6 条就明显不对。
+            # 这里自动再补滚一遍，不用人盯着判断要不要重来。
+            want = col.author_total
+            if items and want and not mx and len(items) + 2 < want:
+                self.log(tr("⚠ 主页显示共 %d 条，只采到 %d 条，自动再补一遍…")
+                         % (want, len(items)))
+                self.ui(lambda w=want, g=len(items): self.set_status(
+                    tr("补采中… %d/%d") % (g, w), ORANGE, True))
+                try:
+                    # reset=True：先回到顶部再落下来，等于重新触发一次懒加载。
+                    # 停在底部原地重滚，页面往往不会理你。
+                    col.scroll_until_done(max_items=mx, idle_rounds=10,
+                                          max_seconds=200, reset=True, quiet=True)
+                except Exception as e:
+                    self.log(tr("补采出错：%s") % e)
+                items = list(col.items.values())
+                if want and len(items) + 2 < want:
+                    self.log(tr("补采后仍只有 %d 条 / 共 %d 条，可能被限流；"
+                                "歇几分钟再点一次会接着补") % (len(items), want))
             if col.dropped:
                 self.log(tr("（顺手挡掉了 %d 条不属于这个号的内容）") % col.dropped)
             if items:
@@ -2175,7 +2299,9 @@ class App:
             if not acc.get("nick"):
                 acc["nick"] = items[0].get("nick") or ""
             self.nick = acc.get("nick") or ""
-            self.log(tr("这个号采到 %d 条") % len(items))
+            self.log(tr("这个号采到 %d 条") % len(items)
+                     + ((tr("（主页显示共 %d 条）") % col.author_total)
+                        if col.author_total else ""))
             self.ui(self.refresh_stat)
         else:
             self.log(tr("两次都没采到：可能这个号的作品对你不可见（私密 / 仅好友），或者链接不对"))
@@ -2189,10 +2315,13 @@ class App:
         to_ts = parse_date(self.to_var.get(), True)
         self._cur_base = os.path.join(d, "抖音备份",
                                      clean(acc.get("nick") or "抖音作品", 30))
+        # 「下过没下过」以盘上的文件为准：换了保存目录、自己删过文件，
+        # 记录还在但文件不在，就该老老实实重下一份。
         return build_jobs(items, d, acc.get("nick") or "抖音作品",
                           acc.get("uid") or self.secuid, self.type_var.get(),
                           self.store if self.skip_var.get() else None,
-                          from_ts, to_ts, by_month=self.month_var.get())
+                          from_ts, to_ts, by_month=self.month_var.get(),
+                          present=present_tails(self._cur_base))
 
     def start_batch(self):
         if self.busy:
@@ -2259,6 +2388,9 @@ class App:
                 except Exception as ve:
                     self.log(tr("（账号库写入失败：%s）") % ve)
                 jobs, stat = self._make_jobs(items, acc)
+                if stat.get("redownload"):
+                    self.log(tr("其中 %d 个以前下过、但当前目录里找不到，重新下一份")
+                             % stat["redownload"])
                 if not jobs:
                     self.log(tr("没有需要下载的（日期外 %d、已下过 %d、类型不符 %d）")
                              % (stat["dated_out"], stat["skipped_done"], stat["type_out"]))
@@ -2303,6 +2435,13 @@ class App:
                         log=self.log, on_fail=self._on_fail)
         self.downloader = dl
         ok, fail = dl.run(jobs)
+        # 失败的自动再试一遍：多半是 CDN 抽一下，没必要留给人工去点重试。
+        # 连试两次都不行的才进「待重试」，界面上那个按钮就是给它们留的。
+        if fail and not self.stop_flag.is_set():
+            again = list(dl.failed_jobs)
+            self.log(tr("有 %d 个没下来，自动再试一遍…") % fail)
+            ok2, fail2 = dl.run(again)
+            ok, fail = ok + ok2, fail2
         self.store.save()
         self.meta.save(force=True)
         self.failq.save()
@@ -2500,8 +2639,9 @@ class App:
             host = host.lower()
             path = "/" + path
             if host in ("github.com", "www.github.com"):
-                ok = path == "/lalan-journal" or path.startswith("/lalan-journal/")
-            elif host == "lalan-journal.github.io":
+                ok = (path == "/lalan-journal" or path.startswith("/lalan-journal/")
+                      or path == "/podcatcher962" or path.startswith("/podcatcher962/"))
+            elif host in ("lalan-journal.github.io", "podcatcher962.github.io"):
                 ok = True
         if not ok:
             self.log(tr("已拦下不在名单里的地址：%s") % url)
@@ -2589,6 +2729,7 @@ class App:
             "   · 直接打 Douyin 号（如 91718726759）或昵称 → 点「添加」，程序自己去搜；\n"
             "     搜到多个同名账号会弹窗让你选，绝不替你猜。\n"
             "   · 也可以粘主页链接或分享文案。\n"
+            "   · 一次要加好几个：用逗号或换行隔开，粘一次、点一次「添加」就全进来了。\n"
             "   · 列表里点一下 →「删除选中」删掉；「清空列表」全部清掉。\n"
             "   · 列表自动保存，下次打开还在。\n\n"
             "② 设置下载范围\n"
@@ -2600,8 +2741,11 @@ class App:
             "   · 会按列表顺序，一个号一个号采集 + 下载；\n"
             "   · 第一次需要在一个专用的浏览器窗口里扫码登录一次，之后会记住；\n"
             "   · 每个号单独一个文件夹，文件名是「日期_描述_编号」；\n"
-            "   · 下过的会记住，重复跑也不会重复下。\n\n"
+            "   · 下过的会记住，重复跑也不会重复下；\n"
+            "   · 采完会跟主页上的作品数对一下，差得多的自动再采一遍；\n"
+            "     下载失败的也会自动重试一次，两次都不行的才留给你点「重试失败项」。\n\n"
             "说明：\n"
+            "· 语言和深浅色直接点右上角那两个按钮，不用进菜单。\n"
             "· 平时不联网，不经过任何服务器，不上传任何数据；\n"
             "  只有点「检查更新」时才发一次 GET，不带标识、不传内容。\n"
             "· 采集时别在那个浏览器窗口里手动滚动，会打断它。\n"
@@ -2640,13 +2784,90 @@ class App:
         self.root.destroy()
 
 
+def _sanitize_env():
+    """把打包临时目录从 PATH 里摘掉。
+
+    PyInstaller 的 onefile 启动时会把 _MEIPASS 塞进 PATH，之后由本程序拉起来的
+    子进程都会继承这个 PATH。默认浏览器（这台机器上是夸克）按 PATH 搜 DLL 时，
+    就会把 _MEI 里的 VCRUNTIME140.dll 映射到自己身上；那个文件一被别的进程锁住，
+    PyInstaller 退出时删不掉临时目录，就弹
+        Failed to remove temporary directory: ...\\Temp\\_MEIxxxxx
+    在 main() 最前面摘一次，后面所有子进程的环境就干净了。
+    """
+    meipass = getattr(sys, "_MEIPASS", "") or ""
+    if not meipass:
+        return
+    try:
+        target = os.path.normcase(os.path.abspath(meipass))
+        old = os.environ.get("PATH", "")
+        keep = [p for p in old.split(os.pathsep)
+                if p and os.path.normcase(os.path.abspath(p)) != target]
+        os.environ["PATH"] = os.pathsep.join(keep)
+    except Exception:
+        pass
+
+
+def _force_rm(func, path, exc_info):
+    """只读文件先摘属性再删一次；还是不行就放过（别人的程序可能正占着）"""
+    try:
+        os.chmod(path, 0o700)
+        func(path)
+    except Exception:
+        pass
+
+
+def _sweep_old_mei(days=3):
+    """扫掉以前几次运行留下的 _MEI* 临时目录（只动三天前的，绝不碰正在运行的）"""
+    cur = os.path.normcase(getattr(sys, "_MEIPASS", "") or "")
+    if not cur:
+        return 0
+    base = os.environ.get("TEMP") or os.environ.get("TMP") or ""
+    if not base or not os.path.isdir(base):
+        return 0
+    cutoff = time.time() - days * 86400
+    n = 0
+    try:
+        names = os.listdir(base)
+    except Exception:
+        return 0
+    for name in names:
+        if not name.startswith("_MEI"):
+            continue
+        p = os.path.join(base, name)
+        if os.path.normcase(os.path.abspath(p)) == cur:
+            continue
+        try:
+            if os.path.getmtime(p) > cutoff:
+                continue          # 还新，可能是别的程序正在跑
+            shutil.rmtree(p, onerror=_force_rm)
+            n += 1                # 删干净了才算
+        except Exception:
+            pass
+    return n
+
+
 def main():
+    _sanitize_env()
     if sys.platform == "win32":
         try:
             import ctypes
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
             pass
+
+    # 硬崩溃（访问违例、栈溢出这类）不会走 sys.excepthook，进程直接没了、
+    # 什么字都不留。faulthandler 把出事那一刻的调用栈写进 run_trace.txt，
+    # 下次"软件自己退了"就能有据可查。
+    try:
+        import faulthandler
+        _tf = open(os.path.join(app_dir(), "run_trace.txt"), "a", encoding="utf-8")
+        _tf.write("\n==== %s 启动 v%s ====\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), VERSION))
+        _tf.flush()
+        faulthandler.enable(file=_tf, all_threads=True)
+    except Exception:
+        pass
+
+    threading.Thread(target=_sweep_old_mei, daemon=True).start()
 
     def _crash(t, v, tb):
         import traceback
@@ -2737,6 +2958,16 @@ def _selfcheck():
     except Exception as e:
         out.append("tkinter 失败 %s" % e)
 
+    # ⑤ 临时目录有没有留在 PATH 里
+    #    留着的话，默认浏览器一启动就会把它里面的 VCRUNTIME140.dll 映射走，
+    #    退出时 PyInstaller 删不掉临时目录，就弹「Failed to remove temporary directory」
+    mp = getattr(sys, "_MEIPASS", "") or ""
+    if mp:
+        left = mp in (os.environ.get("PATH") or "")
+        out.append("PATH 残留 _MEI：%s" % ("是（异常）" if left else "否"))
+    else:
+        out.append("PATH 残留 _MEI：源码运行，跳过")
+
     txt = "\n".join(out)
     try:
         with open(os.path.join(app_dir(), "_selfcheck.txt"), "w", encoding="utf-8") as f:
@@ -2747,6 +2978,7 @@ def _selfcheck():
 
 
 if __name__ == "__main__":
+    _sanitize_env()      # 第一件事：把打包临时目录从 PATH 里摘掉（自检分支也要）
     if "--selfcheck" in sys.argv:
         _selfcheck()
     else:
