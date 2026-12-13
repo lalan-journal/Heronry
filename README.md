@@ -17,7 +17,7 @@ Windows 桌面工具。顶部三个按钮切内容源：
 - **B站 · 视频 / 音频** —— 贴视频链接 / BV 号 / av 号 / b23.tv 短链，自动认出是
   单个、多 P 还是合集；只要声音就存 M4A（64K / 132K / 192K 三档），要画面就存
   720P 整段 mp4（自带音轨）。文件名默认「日期_标题」，带不带日期 / 编号两个开关自己定。
-  不登录，不碰付费与充电专属
+  合集默认整章全下，双击条目能只挑几集。不登录，不碰付费与充电专属
 
 下过的记着，重复跑不会重下。不自带任何账号，不带任何数据，不用注册。
 
@@ -39,6 +39,10 @@ Windows 桌面工具。顶部三个按钮切内容源：
   填了个没有更新的月份时，一眼就知道是空的而不是没生效
 - B站：一个视频、一个多 P 稿件、一整章合集都能加；音频三档、视频两档任选，
   都不转码、不用 ffmpeg，也不往软件里塞任何解码器
+- 合集 / 多 P 能挑集：双击条目（或选中点「选集」），每一集一个勾，
+  单选、多选都行；默认整章全下，挑过的选择会存下来，下次打开还在
+- 输入框点右键就有「粘贴 / 复制 / 剪切 / 全选 / 清空」，不用记快捷键；
+  B 站源下在网页里复制了链接，切回来它自己填进框里，点提示条才加进列表
 - 作品多的号可以按月份分文件夹
 - 每天下过什么、下到哪个目录，记在「账号库」里，下次从库里挑就行
 - 失败的条目单独排队，隔天点「重试失败项」接着下，不用从头再来
@@ -113,6 +117,27 @@ Heronry.exe --selfcheck
 这类打包漏模块的问题。
 
 ## 版本记录
+
+**2.4.4** · 2026-12-13
+
+- 输入框加了右键菜单：粘贴 / 复制 / 剪切 / 全选 / 清空。三个内容源的所有输入框都有，
+  不用记 Ctrl+V，触控板也能用。粘贴时多行的分享文案会压成一行
+- **B 站源下复制链接就自动填进输入框**：在网页或手机上复制一条视频链接，
+  切回窗口它自己就出现在添加栏里，下面冒出一条青色提示，点一下才加进列表。
+  只填不加是有意的——复制常常只是想存着，自动加进去会越堆越多；
+  框里已经有别的内容时不会被覆盖
+- **合集 / 多 P 能挑集了**：双击列表条目（或选中点「选集」）弹出分集窗口，
+  每一集一个勾，单选、多选都行，还有「全选 / 全不选 / 反选」。
+  默认整章全下；挑过之后列表上写「已选 3」，下载时只下这三集。
+  选择存在 `B站列表.json` 里，关掉软件再开还在
+- 只勾一集也还是算合集，文件照样落在 `B站/<合集名>/` 里，不会散到外面
+  （给 `build_jobs` 加了 `subdir` 参数，不再按「条目数 > 1」猜）
+- 判据仍是 cid：B 站把分集顺序换了也认得出来；库里那几集真取不到时退回整章下，
+  不会下出个空
+- 实测：新增 40 项（选集过滤 7 项 / 合集目录 3 项 / 右键与剪贴板 8 项 /
+  选集窗勾选与确定 12 项 / 双击分派与提示 2 项等）全过；
+  原 B 站 64 项、2.4.1 的 22 项、下载器 14 项、界面 8 项、抖音与日期等既有回归全过；
+  中英词条 556 条 0 缺
 
 **2.4.3** · 2026-12-13
 
@@ -346,7 +371,12 @@ Three sources, switched by the buttons at the top of the window:
   b23.tv short link and it works out whether that is a single video, a
   multi-part upload or a whole collection. Keep the sound only as M4A
   (64K / 132K / 192K) or keep the picture as a single 720P mp4 with its
-  audio track. No sign-in, and paid or membership-only items are skipped
+  audio track. Collections download in full by default; double-click one in
+  the list to tick only the episodes you want. No sign-in, and paid or
+  membership-only items are skipped
+- Right-click any input box for Paste / Copy / Cut / Select all / Clear.
+  With the Bilibili source a link copied on the web fills the box by itself;
+  click the hint bar to actually add it
 - Audio is saved exactly as served: M4A (AAC), no transcoding
 
 The interface is bilingual (Chinese / English) and comes in a dark or a light
