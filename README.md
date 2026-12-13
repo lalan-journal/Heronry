@@ -1,11 +1,22 @@
 # Heronry
 
-把 Douyin 账号主页上的公开作品，按日期存到本地。
+把 Douyin 账号主页上的公开作品、喜马拉雅免费播客专辑里的音频，按日期存到本地。
 
-Windows 桌面工具。输入 Douyin 主页链接、分享文案，或者直接打 Douyin 号 / 昵称，
-程序自己去找人、翻作品、按日期范围下载。下过的记着，重复跑不会重下。
+> 窗口标题是「抖音 · 喜马拉雅 下载器」。本软件由个人开发，与抖音、喜马拉雅
+> 及其运营方没有隶属、合作或授权关系；名字里出现平台名，只是说明能处理哪家的
+> 内容，不带官方色彩，也没有得到平台的认可或推荐。
 
-不自带任何账号，不带任何数据，不用注册。
+Windows 桌面工具。顶部两个按钮切内容源：
+
+- **抖音 · 视频 / 图文** —— 输入主页链接、分享文案，或者直接打 Douyin 号 / 昵称，
+  程序自己去找人、翻作品、按日期范围下载
+- **喜马拉雅 · 播客音频** —— 贴专辑链接或专辑 ID，程序读专辑自己的公开 RSS，
+  把音频原样存成 M4A。只知道名字也行：打名字点「搜名称」，程序直接列出候选
+  （带集数和 ID，标 ✓ 能下 / ✗ 会员），挑一个就加进来，不开浏览器也不弹验证码
+
+下过的记着，重复跑不会重下。不自带任何账号，不带任何数据，不用注册。
+
+不想自己打包的话，Releases 里有编好的 exe。
 
 详细操作看 [使用说明.txt](使用说明.txt)
 
@@ -13,33 +24,53 @@ Windows 桌面工具。输入 Douyin 主页链接、分享文案，或者直接�
 
 ## 能做什么
 
-- 一次加很多个账号，按列表顺序一个一个采
-- 只要某个日期区间（比如 `2026-01-01` 到今天），也可以完全不限
-- 视频 + 图文、只要视频、只要图文，三种都行
+- 一次加很多个账号 / 专辑，按列表顺序一个一个来
+- 只要某个日期区间，也可以完全不限：点日期框旁的 ▾ 能选年 / 月 / 日 / 时 / 分，
+  每档都有「不限」；也能直接手打 `2026`、`2026-12`、`2026-12-13`、
+  `2026-12-13 17:05`。写错了会提示，不会悄悄当成不限
+- 抖音：视频 + 图文、只要视频、只要图文，三种都行
+- 喜马拉雅：专辑里有几集就下几集，不分类别；也可以只挑一段日期，
+  日志会先打出这本专辑的日期跨度（`2023-12-11 ~ 2026-08-09`），
+  填了个没有更新的月份时，一眼就知道是空的而不是没生效
 - 作品多的号可以按月份分文件夹
 - 每天下过什么、下到哪个目录，记在「账号库」里，下次从库里挑就行
 - 失败的条目单独排队，隔天点「重试失败项」接着下，不用从头再来
 - 作品库按账号/关键词翻已下载的东西，双击直接打开文件
-- 界面中英双语：菜单「显示 → English」一键切换，按钮、日志、关于、免责、
+- 界面中英双语：标题栏右上角点「EN」一键切换，按钮、日志、关于、免责、
   使用说明一起变；账号昵称和磁盘目录名这些属于你的内容原样保留
-- 深色 / 浅色两套配色，也是菜单「显示」里切，切完不用重启
+- 深色 / 浅色两套配色，也在标题栏右上角切，切完不用重启
+- 专辑列表每项带「主播 · 集数 · ID」，同名专辑一眼分清；双击某一项能用浏览器
+  打开它的网页核对
+- 没有菜单栏：所有入口都是按钮，一眼能看到，竖向不占地方
 
 ## 它是怎么拿的
 
-Douyin 的网页版，用系统自带的 Microsoft Edge 打开，开一个独立的配置目录，
+**抖音**：用系统自带的 Microsoft Edge 打开网页版，开一个独立的配置目录，
 由你自己扫码登录。程序只通过浏览器的调试接口读页面已经有的数据，
 不碰签名算法、不破解、不改包。
 
+**喜马拉雅**：只读专辑自己的公开 RSS，也就是
+`https://www.ximalaya.com/album/<专辑ID>.xml`。不模拟登录、不带 cookie、
+不碰任何付费墙。会员专辑和付费专辑服务端直接返回空，程序连一集都拿不到——
+这是接口层面的事实，不是靠程序自己判断。
+
+音频不转码：喜马拉雅给的是 M4A（AAC），原样落盘，手机、电脑、剪辑软件、
+车机都能直接放。
+
 ## 联网情况
 
-平时完全离线。只有你点「检查更新」时，程序才发一次 GET 到
-`api.github.com/repos/lalan-journal/Heronry/releases/latest`，
-请求头只带软件名和版本号，不带任何标识、不传任何内容。
+分源说，不含糊：
+
+- **抖音源平时不联网**，不经过任何服务器，不上传任何数据
+- **喜马拉雅源要联网**：连 `ximalaya.com` 读专辑的公开 RSS，连 `xmcdn.com`
+  取音频文件本身。两处都只读，不带账号、不带标识、不上传任何内容
+- 两种情况都一样：唯一一次主动去 `api.github.com` 的请求是「检查更新」，
+  请求头只带软件名和版本号
 
 ## 跑它需要
 
 - Windows 10 / 11
-- Microsoft Edge（Win10 以后系统自带）
+- Microsoft Edge（Win10 以后系统自带）—— 只有抖音源需要，喜马拉雅不用浏览器
 
 ## 从源码跑
 
@@ -61,10 +92,74 @@ python -m PyInstaller --clean --noconfirm Heronry.spec
 Heronry.exe --selfcheck
 ```
 
-不建窗口，把版本号、联网结果、打包进来的资源、Edge 查找结果写到 exe 同目录的
-`_selfcheck.txt`。发版前跑一遍，能提前发现「界面能开、点功能就闪退」这类打包漏模块的问题。
+不建窗口，把版本号、联网结果、打包进来的资源、Edge 查找结果、喜马拉雅 RSS 能不能读
+写到 exe 同目录的 `_selfcheck.txt`。发版前跑一遍，能提前发现「界面能开、点功能就闪退」
+这类打包漏模块的问题。
 
 ## 版本记录
+
+**2.3.2** · 2026-12-13
+
+- 修了一个真错误：**喜马拉雅填了日期范围，却把整本专辑全套下来**。两边的日期
+  一个按秒、一个按毫秒，比较永远不成立，填了等于没填。现在统一按毫秒比
+  （抖音那条一直是对的，它本来就是秒）。同一本 316 集的专辑实测：填 `2026-12`
+  → 0 集（它最新只到 2026-08）、填 `2026-08` → 9 集、填 `2026` → 76 集
+- 顺手把「为什么一个都没下」讲清楚：日志先打印专辑的实际日期跨度，再打印
+  「日期范围外 N 集、下过 M 集」。读不到发布日期的音轨不再默默放行，
+  单独数出来告诉你跳过了几集
+- **「搜名称」不再打开浏览器**：直接在程序里查，弹出候选窗让你挑，
+  标 ✓ / ✗ 告诉你哪个能下。实测「软件那些事」→ 直接命中 550 集；
+  「红楼梦」→ 4 条不同版本，集数和 ID 都列出来。以前那个「打开站内搜索页」
+  的做法会撞 404（路径已变）和点选验证码，去掉了
+- 只读公开接口这条没变：搜名字和取音频都走公开地址，不登录、不带 cookie
+
+**2.3.1** · 2026-12-13
+
+- 窗口标题从「短视频 · 音频备份」改成 **「抖音 · 喜马拉雅 下载器」**：打开就知道
+  能干什么。平台名只是说明能处理哪家的内容，不是官方出品（关于与免责里写明了）
+- 日期不用只靠手打了：输入框旁边的 ▾ 弹出 **年 / 月 / 日 / 时 / 分** 五档下拉，
+  每档都能选「不限」，另有「今天」「不限」两个快按钮，底部一行实时预览
+- 手打也照旧能用，而且现在认这几种写法：`2026`（整年）、`2026-12`（整月）、
+  `2026-12-13`（整天）、`2026-12-13 17:05`（到分钟）。斜杠、点号、中文年月日都行
+- 日期写错了会弹提示，以前会被悄悄当成「不限」把全部内容下一遍
+- 喜马拉雅新增 **「搜名称」**（2.3.2 起改为程序内直接出候选，见上）
+- 专辑列表每项带上 **「主播 · 集数 · ID」**，同名专辑一眼分得清；
+  **双击**某一项会用浏览器打开它的网页，封面、简介、目录都能核对
+- 免责声明新增两条：**「非官方工具」**（放在最前面：由个人开发，与抖音、
+  喜马拉雅及其运营方没有隶属、合作或授权关系；名字里的平台名只说明能处理
+  哪家的内容，不带官方色彩，也没有得到平台的认可或推荐）、**「不提供内容」**
+  （不提供、不托管、不分发任何音视频）。「不碰平台」按内容源分别写准
+- 「关于」窗顶部补了一行同样的非官方说明
+- **「关于」「免责」两个窗以前在小屏上会超出屏幕**：英文版关于窗自然高度 894，
+  1366×768 或 1080 屏 150% 缩放时底部的「关闭」点不到。现在按内容定高、
+  按屏幕夹紧，放不下时右侧出滚动条
+- 实测：日期解析 45 项、喜马拉雅 16 项、搜索候选窗 15 项、抖音回归 38 项、窗口高度 10 项、
+  小屏（1440 / 900 / 760 / 720 四种屏高）16 项，共 125 项全过；中英词条
+  411 条 0 缺失；公开版 12.1 MB，解开后 341 个账号特征串 0 命中，种子 `[]`
+
+**2.3.0** · 2026-12-13
+
+- 新增第二个内容源：**喜马拉雅播客音频**。卡片顶部两个按钮切换，切完界面整体重画，
+  填好的日期、选好的目录、跑出来的日志都留在原地
+- 只下免费播客：读的是专辑自己的公开 RSS（`album/<ID>.xml`）。会员 / 付费专辑
+  服务端返回 204 空内容，程序当场报「该专辑没有公开 Feed」，不会去猜、去绕
+- 音频原样存成 `.m4a`，不转码。同一个 6:19 的样本实测：原样 3.07 MB、
+  15 kHz 以上能量 −65.2 dB；转 64k MP3 后体积 3.04 MB，但那段能量掉到 −74.9 dB。
+  省下 1% 的体积，丢掉 9.7 dB 的高频——不值
+- 修掉一个容器陷阱：m4a 和 mp4 的文件头都是 `ftyp`，以前按文件头认扩展名会把
+  `.m4a` 改成 `.mp4`，播放器当视频打开。现在 m4a/m4v/mov 不参与重命名
+- 专辑可以一次贴多个（链接、分享文案、纯数字都认），也可以从文本导入 / 导出清单
+- 去掉窗口顶部那行菜单（文件 / 显示 / 帮助）：里面每一项在标题栏开关和工具条
+  按钮上都已经有了，「退出」补到工具条最右。竖向省一行，列表和日志更高
+- 顶栏联网提示按源切换：抖音说「本地运行」，喜马拉雅说「联网读公开 RSS」
+- 窗口高度按屏幕可用高度算：1366×768 的笔记本、或者 1080 屏开 125% / 150% 缩放，
+  都能完整放下（原来的硬下限会把窗口撑出屏幕）；实在太矮就在右侧出滚动条，
+  而不是把日志区挤成一条缝
+- 「下过没有」仍以磁盘文件为准：记录里有、目录里没有，就重新下一份
+- 抖音那条链路一行没动，2.2.2 的采集与去重逻辑照旧
+- 实测：真专辑 316 集能读全，单集 2.37 MB / 0.3 秒落盘，后缀正确为 `.m4a`；
+  抖音侧 34 项回归 + 喜马拉雅侧 16 项断言全过；公开版 12.0 MB，
+  解开后 341 个账号特征串 0 命中，种子 `[]`
 
 **2.2.2** · 2026-12-13
 
@@ -147,18 +242,30 @@ Heronry.exe --selfcheck
 
 # Heronry (English)
 
-A Windows desktop tool that archives the public posts of given Douyin accounts,
-filtered by date range, into local folders.
+A Windows desktop tool that archives public posts from Douyin profiles and audio
+from free Ximalaya podcast albums, filtered by date range, into local folders.
 
-It opens Douyin's web version in a dedicated Microsoft Edge profile and lets
-you sign in yourself;
-it reads what the page has already loaded instead of reverse-engineering
-any signing algorithm. Nothing is uploaded. The only network request happens
-when you press *Check for updates* — one GET, no identifiers, no payload.
+Two sources, switched by the two buttons at the top of the window:
+
+- **Douyin · video / photo posts** — opens Douyin's web version in a dedicated
+  Microsoft Edge profile and lets you sign in yourself; it reads what the page
+  has already loaded instead of reverse-engineering any signing algorithm
+- **Ximalaya · podcast audio** — reads only each album's own public RSS
+  (`https://www.ximalaya.com/album/<album-id>.xml`), with no login, no cookie and
+  no paywall. Member and paid albums return nothing from the server, so there is
+  nothing to reach in the first place
+- Audio is saved exactly as served: M4A (AAC), no transcoding
 
 The interface is bilingual (Chinese / English) and comes in a dark or a light
-palette — both switchable under *View* without restarting, and both remembered
-in `settings.json` next to the exe.
+palette — both switched from the two buttons at the top right corner, without
+restarting, and both remembered in `settings.json` next to the exe. There is no
+menu bar: every entry point is a visible button.
 
-Requires Windows 10/11 with Microsoft Edge. Build with
-`python -m PyInstaller --clean --noconfirm Heronry.spec`.
+**Network:** the Douyin source runs entirely offline. The Ximalaya source does go
+online — it reads the album RSS from `ximalaya.com` and fetches the audio from
+`xmcdn.com`, both read-only, carrying no account and nothing of yours. In either
+case the only request to `api.github.com` is *Check for updates*, carrying the
+app name and version only.
+
+Requires Windows 10/11; Microsoft Edge is needed for the Douyin source only.
+Build with `python -m PyInstaller --clean --noconfirm Heronry.spec`.
