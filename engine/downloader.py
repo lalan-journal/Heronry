@@ -231,12 +231,38 @@ def download_one(url, path, retries=4, timeout=30, stop_flag=None):
     raise RuntimeError(last_err or "下载失败")
 
 
+def present_tails(base):
+    """扫一遍目标目录，收集文件名里带的「作品编号后 6 位」。
+
+    去重不能只看记录表：换了保存目录、或者用户自己删过文件，记录还在、
+    盘上却没有——照旧跳过就成了"少下 40 个还以为下过了"。
+    所以判据改成：记录里有 **并且** 文件确实在这个目录里，才跳过。
+    """
+    tails = set()
+    if not base or not os.path.isdir(base):
+        return tails
+    for root, dirs, files in os.walk(base):
+        depth = root[len(base):].count(os.sep)
+        if depth >= 2:
+            dirs[:] = []
+        for f in files:
+            stem = os.path.splitext(f)[0]
+            tail = stem.rsplit("_", 1)[-1]
+            if len(tail) == 6 and tail.isdigit():
+                tails.add(tail)
+    return tails
+
+
 def build_jobs(items, download_root, nick, uid, types="all", skip_done=None,
-               date_from=None, date_to=None, by_month=False):
-    """返回 (jobs, stat)"""
+               date_from=None, date_to=None, by_month=False, present=None):
+    """返回 (jobs, stat)
+
+    present: 目标目录里已经存在的「编号后 6 位」集合；给了就要求文件真在才算下过。
+    """
     base = os.path.join(download_root, "抖音备份", clean(nick or "抖音作品", 30))
     jobs = []
-    stat = {"dated_out": 0, "skipped_done": 0, "type_out": 0, "no_url": 0}
+    stat = {"dated_out": 0, "skipped_done": 0, "type_out": 0, "no_url": 0,
+            "redownload": 0}
 
     ordered = sorted(items, key=lambda x: x.get("ct") or 0)
     for it in ordered:
@@ -258,8 +284,11 @@ def build_jobs(items, download_root, nick, uid, types="all", skip_done=None,
             stat["dated_out"] += 1
             continue
         if skip_done and uid and skip_done.is_done(uid, aid):
-            stat["skipped_done"] += 1
-            continue
+            if present is None or aid[-6:] in present:
+                stat["skipped_done"] += 1
+                continue
+            # 记录里有，但这个目录里找不到文件 → 当没下过，重新下一份
+            stat["redownload"] += 1
 
         head = "%s_%s_%s" % (ymd(ct), clean(it.get("desc"), 30), aid[-6:])
         # 作品多的号平铺几百个文件不好找，按"年-月"分一层子目录
