@@ -21,7 +21,7 @@ from engine import CDP
 from engine.browser import Browser, find_browser, load_cookies, save_cookies
 from engine.collector import Collector
 from engine.downloader import (Downloader, build_jobs, clean, default_download_dir,
-                               present_files, present_tails)
+                               present_files, present_tails, _mb)
 from engine.failq import FailQueue
 from engine import bilibili as bl
 from engine import himalaya as xm
@@ -31,7 +31,7 @@ from engine.vault import Vault
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.4.2"
+VERSION = "2.4.3"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
@@ -4105,9 +4105,20 @@ class App:
     def _on_dl(self, **kw):
         done = kw.get("done", 0)
         total = max(1, kw.get("total", 1))
-        self.ui(lambda: (self.prog.set(done / float(total)),
-                         self.prog_lbl.configure(
-                             text="%d / %d" % (done, kw.get("total", 0)))))
+        bd = kw.get("bytes_done") or 0
+        bt = kw.get("bytes_total") or 0
+        sp = kw.get("speed") or 0
+        if bd and bt:
+            # 正在下的那条还没算进 done，用它的字节补在小数点上：
+            # 一个 350 MB 的整段视频，只显示「0 / 1」看着就像卡住没动
+            frac = (done + min(0.995, bd / float(bt))) / total
+            txt = "%d / %d · %s / %s · %.1f MB/s" % (
+                done, kw.get("total", 0), _mb(bd), _mb(bt), sp)
+        else:
+            frac = done / float(total)
+            txt = "%d / %d" % (done, kw.get("total", 0))
+        self.ui(lambda: (self.prog.set(min(1.0, frac)),
+                         self.prog_lbl.configure(text=txt)))
 
     def _on_item_done(self, job, path):
         uid = getattr(job, "uid", "") or self.secuid
