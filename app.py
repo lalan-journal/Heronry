@@ -25,13 +25,14 @@ from engine.downloader import (Downloader, build_jobs, clean, default_download_d
 from engine.failq import FailQueue
 from engine import bilibili as bl
 from engine import himalaya as xm
+from engine.history import History, SRC_BILI, SRC_DOUYIN, SRC_XM
 from engine.meta import Meta
 from engine.store import Store, app_dir
 from engine.vault import Vault
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.4.4"
+VERSION = "2.4.5"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
@@ -1107,6 +1108,572 @@ class WorkWindow(tk.Toplevel):
             messagebox.showerror(tr("导出失败"), str(e))
 
 
+# ---------- 下载历史 ----------
+# 来源的中文叫法。显示时再套一次 tr()，英文界面下就跟着变
+_SRC_LABEL = {SRC_DOUYIN: "抖音", SRC_BILI: "B站", SRC_XM: "喜马拉雅"}
+_KIND_LABEL = {"audio": "音频", "video": "视频", "image": "图片"}
+
+
+def _when(ts):
+    """今年的只写月日，跨年的带上年份 —— 一列里能省下 5 个字宽"""
+    try:
+        t = time.localtime(int(ts))
+    except Exception:
+        return ""
+    if t.tm_year == time.localtime().tm_year:
+        return time.strftime("%m-%d %H:%M", t)
+    return time.strftime("%Y-%m-%d", t)
+
+
+class HistoryWindow(tk.Toplevel):
+    """下载历史：下过的每一条都留了档
+
+    三件事是别处做不到的：
+      · 按来源 / 类型 / 时间 / 关键词（标题、专辑、文件名、条目 ID）翻旧账
+      · 「按专辑看」把磁盘上散着的文件夹收成一棵：一个合集 / 专辑 / 账号一行
+      · 文件被挪走或删掉的行标「已丢失」—— 它是「下过什么」的账本，
+        不是「磁盘上有什么」的清单，两件事不一样
+    """
+
+    COLS = (("t", "完成时间", 96, "center"),
+            ("src", "来源", 70, "center"),
+            ("kind", "类型", 64, "center"),
+            ("title", "标题", 320, "w"),
+            ("album", "专辑 / 合集", 168, "w"),
+            ("size", "大小", 76, "e"),
+            ("st", "状态", 62, "center"))
+
+    # 专辑视图列更少：专辑名和单集标题都放在 #0 那一列，否则同一句话要说三遍。
+    # 「条数 / 类型」共用一列：父行是「3 条」，子行是「音频」。
+    ACOLS = (("t", "完成时间", 100, "center"),
+             ("src", "来源", 80, "center"),
+             ("n", "条数 / 类型", 100, "center"),
+             ("size", "大小", 86, "e"),
+             ("st", "状态", 110, "center"))
+
+    LIMIT = 3000          # 一屏最多摆这么多行，再多翻不动也没意义
+
+    def __init__(self, app):
+        tk.Toplevel.__init__(self, app.root)
+        self.app = app
+        self.hist = app.hist
+        self.title(tr("下载历史 · %s") % APP_TITLE)
+        self.configure(bg=BG)
+        try:
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            w, h = min(1180, sw - 80), min(720, sh - 120)
+            self.geometry("%dx%d+%d+%d" % (w, h, max(20, (sw - w) // 2),
+                                           max(20, (sh - h) // 2)))
+        except Exception:
+            self.geometry("1100x660")
+        self.minsize(900, 500)
+        self.transient(app.root)
+
+        self.src = ""                 # "" = 全部
+        self.kind = ""
+        self.view = tk.StringVar(value="detail")
+        self._view_btns = {}
+        self._src_btns = {}
+        self._kind_btns = {}
+        self._days = 0
+        self._rows = []
+        self._idx = {}
+        self._grp = {}
+        self.missing = 0
+        self._build()
+        self.refresh()
+
+    # ---------- 界面 ----------
+    def _style(self):
+        try:
+            st = ttk.Style()
+            try:
+                st.theme_use("default")
+            except Exception:
+                pass
+            st.configure("Hist.Treeview", background=PANEL2, fieldbackground=PANEL2,
+                         foreground=FG, rowheight=26, borderwidth=0, font=FONT_S)
+            st.configure("Hist.Treeview.Heading", background=PANEL, foreground=CYAN,
+                         font=FONT_S, relief="flat", borderwidth=0, padding=(6, 6))
+            st.map("Hist.Treeview",
+                   background=[("selected", CYAN)], foreground=[("selected", ON_ACCENT)])
+            st.configure("Hist.Vertical.TScrollbar", background=SB, troughcolor=PANEL2,
+                         bordercolor=PANEL2, arrowcolor=SB_ARROW, darkcolor=SB,
+                         lightcolor=SB, gripcount=0, arrowsize=12, width=10)
+            st.map("Hist.Vertical.TScrollbar",
+                   background=[("active", SB_ACT), ("pressed", CYAN)])
+        except Exception:
+            pass
+
+    def _build(self):
+        self._style()
+        wrap = tk.Frame(self, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
+        wrap.pack(fill="both", expand=True, padx=12, pady=12)
+
+        head = tk.Frame(wrap, bg=PANEL)
+        head.pack(fill="x", padx=12, pady=(10, 6))
+        tk.Label(head, text=tr("下载历史"), bg=PANEL, fg=CYAN, font=FONT_B).pack(side="left")
+        self.stat = tk.Label(head, text="", bg=PANEL, fg=MUTED, font=FONT_S)
+        self.stat.pack(side="left", padx=10)
+        tk.Button(head, text=tr("清空历史"), command=self.clear_all, bg=PANEL2, fg=MUTED,
+                  relief="flat", bd=0, font=FONT_S, cursor="hand2", padx=9, pady=3,
+                  activebackground=BTN, activeforeground=FG,
+                  highlightthickness=0).pack(side="right")
+
+        # ---- 第一排：来源 + 视图 ----
+        r1 = tk.Frame(wrap, bg=PANEL)
+        r1.pack(fill="x", padx=12)
+        tk.Label(r1, text=tr("来源"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        for val, txt in (("", tr("全部")), (SRC_DOUYIN, tr("抖音")),
+                         (SRC_BILI, tr("B站")), (SRC_XM, tr("喜马拉雅"))):
+            b = self._seg(r1, txt, lambda v=val: self._set_src(v))
+            b.pack(side="left", padx=(6, 0))
+            self._src_btns[val] = b
+        for val, txt in (("album", tr("按专辑")), ("detail", tr("明细"))):
+            b = self._seg(r1, txt, lambda v=val: self._set_view(v))
+            b.pack(side="right", padx=(6, 0))
+            self._view_btns[val] = b
+
+        # ---- 第二排：搜索框占中间，类型 / 时间 / 清空贴右边 ----
+        r2 = tk.Frame(wrap, bg=PANEL)
+        r2.pack(fill="x", padx=12, pady=(7, 0))
+        tk.Label(r2, text=tr("搜"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        self.kw_var = tk.StringVar()
+        e = tk.Entry(r2, textvariable=self.kw_var, bg=PANEL2, fg=FG, insertbackground=CYAN,
+                     relief="flat", bd=0, font=FONT, highlightthickness=1,
+                     highlightbackground=LINE, highlightcolor=CYAN)
+        e.pack(side="left", fill="x", expand=True, padx=(6, 8), ipady=4)
+        e.bind("<KeyRelease>", lambda ev: self.refresh())
+        self._entry = e
+        # 右对齐的这几个要逆着 pack，屏幕上才是「类型 → 各档 → 时间 → 清空」的正序
+        tk.Button(r2, text=tr("清空"), command=self._clear_filter,
+                  bg=PANEL2, fg=FG, relief="flat", bd=0, font=FONT_S, cursor="hand2",
+                  padx=9, pady=4, highlightthickness=0).pack(side="right", padx=(8, 0))
+        self.days_mb = self._time_drop(r2)
+        self.days_mb.pack(side="right", padx=(10, 0))
+        for val, txt in (("image", tr("图片")), ("video", tr("视频")),
+                         ("audio", tr("音频")), ("", tr("全部"))):
+            b = self._seg(r2, txt, lambda v=val: self._set_kind(v))
+            b.pack(side="right", padx=(5, 0))
+            self._kind_btns[val] = b
+        tk.Label(r2, text=tr("类型"), bg=PANEL, fg=MUTED,
+                 font=FONT_S).pack(side="right", padx=(12, 0))
+
+        tk.Label(wrap, text=tr("下载成功时自动记一笔；双击一行打开文件，"
+                               "按 Delete 只删这条记录、不动磁盘上的文件"),
+                 bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", padx=12, pady=(5, 6))
+
+        # ---- 表格：明细 / 按专辑 两棵树，切的时候换 ----
+        self.box_detail = tk.Frame(wrap, bg=PANEL2, highlightthickness=1,
+                                   highlightbackground=LINE)
+        self.box_album = tk.Frame(wrap, bg=PANEL2, highlightthickness=1,
+                                  highlightbackground=LINE)
+        self.box_detail.pack(fill="both", expand=True, padx=12)
+        self.tree = self._make_tree(self.box_detail, show="headings")
+        self.atree = self._make_tree(self.box_album, show="tree headings",
+                                     cols=self.ACOLS, tree_w=420)
+        for tv in (self.tree, self.atree):
+            tv.tag_configure("lost", foreground=DIM)
+            tv.tag_configure("grp", foreground=CYAN)
+            tv.bind("<Double-1>", lambda ev, t=tv: self._on_double(t))
+            tv.bind("<Button-3>", self._on_right)
+            tv.bind("<Delete>", lambda ev: self._remove())
+            tv.bind("<Return>", lambda ev, t=tv: self._on_double(t))
+
+        # ---- 底栏 ----
+        bar = tk.Frame(wrap, bg=PANEL)
+        bar.pack(fill="x", padx=12, pady=(8, 12))
+        self._bar = bar
+        self._b(bar, tr("打开文件"), self.open_file, "primary").pack(side="left")
+        self._b(bar, tr("打开所在目录"), self.open_dir, "normal").pack(side="left", padx=6)
+        self._b(bar, tr("打开原页面"), self.open_page, "normal").pack(side="left")
+        self._b(bar, tr("复制标题"), self.copy_title, "normal").pack(side="left", padx=6)
+        self._b(bar, tr("刷新"), self.refresh, "ghost").pack(side="right")
+        self._b(bar, tr("导出 CSV"), self.export_csv, "normal").pack(side="right", padx=6)
+        self._b(bar, tr("扫描补录"), self.scan, "normal").pack(side="right")
+
+        self._paint()
+        self._show_tree()
+
+    def _seg(self, parent, text, cmd):
+        """一排小开关，选中的那个是实心的"""
+        return tk.Button(parent, text=text, command=cmd, bg=BTN, fg=FG, font=FONT_S,
+                         relief="flat", bd=0, padx=10, pady=3, cursor="hand2",
+                         activebackground=PANEL2, activeforeground=CYAN,
+                         highlightthickness=0)
+
+    def _b(self, parent, text, cmd, kind="normal"):
+        bg = {"normal": BTN, "primary": CYAN, "ghost": PANEL2}[kind]
+        fg = ON_ACCENT if kind == "primary" else FG
+        return tk.Button(parent, text=text, command=cmd, bg=bg, fg=fg,
+                         activebackground=bg, activeforeground=fg, relief="flat", bd=0,
+                         font=FONT_B if kind == "primary" else FONT_S,
+                         cursor="hand2", padx=12, pady=6, highlightthickness=0)
+
+    def _time_drop(self, parent):
+        """时间范围：够用的几档，不做日历——翻旧账时没人按小时找
+
+        indicatoron=False + 自己画一个 ▾：tk 默认那个三角在浅色主题下
+        渲染成一条横杠，看着像未完成的控件。
+        """
+        mb = tk.Menubutton(parent, text=tr("不限时间") + " ▾", bg=PANEL2, fg=FG,
+                           font=FONT_S, relief="flat", bd=0, padx=8, pady=4, cursor="hand2",
+                           activebackground=BTN, activeforeground=CYAN,
+                           highlightthickness=1, highlightbackground=LINE,
+                           direction="below", indicatoron=False)
+        m = tk.Menu(mb, tearoff=0, bg=PANEL2, fg=FG, font=FONT_S,
+                    activebackground=CYAN, activeforeground=BG, bd=0)
+        mb["menu"] = m
+        for days, txt in ((0, tr("不限时间")), (1, tr("今天")),
+                          (7, tr("最近 7 天")), (30, tr("最近 30 天")),
+                          (365, tr("今年 / 一年内"))):
+            m.add_command(label=txt,
+                          command=lambda d=days, t=txt: self._set_days(d, t + " ▾"))
+        return mb
+
+    def _make_tree(self, parent, show="headings", cols=None, tree_w=0):
+        cols = cols or self.COLS
+        tv = ttk.Treeview(parent, columns=[c[0] for c in cols], show=show,
+                          style="Hist.Treeview", selectmode="extended")
+        for key, title, w, anchor in cols:
+            tv.heading(key, text=tr(title), anchor=anchor)
+            tv.column(key, width=w, anchor=anchor, stretch=(key == "title"))
+        if tree_w:
+            tv.heading("#0", text=tr("标题 / 专辑"), anchor="w")
+            tv.column("#0", width=tree_w, anchor="w", stretch=True)
+        sb = ttk.Scrollbar(parent, command=tv.yview, style="Hist.Vertical.TScrollbar")
+        tv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        tv.pack(side="left", fill="both", expand=True, padx=(2, 0), pady=2)
+        return tv
+
+    def _paint(self):
+        """把「当前选中」画成实心 —— 光靠颜色深浅分不出来"""
+        def paint(d, cur):
+            for k, b in d.items():
+                on = (k == cur)
+                b.configure(bg=CYAN if on else BTN, fg=ON_ACCENT if on else FG,
+                            activebackground=CYAN if on else PANEL2,
+                            activeforeground=ON_ACCENT if on else CYAN)
+        paint(self._src_btns, self.src)
+        paint(self._kind_btns, self.kind)
+        paint(self._view_btns, self.view.get())
+
+    def _show_tree(self):
+        album = (self.view.get() == "album")
+        for w in (self.box_detail, self.box_album):
+            w.pack_forget()
+        # before=self._bar：表格必须留在按钮栏上面。后 pack 的控件会排到更下方，
+        # 这个顺序错了就是「按钮在表格上方」，2.4.5 第一版正是这么错的
+        (self.box_album if album else self.box_detail).pack(
+            fill="both", expand=True, padx=12, before=self._bar)
+
+    # ---------- 筛选 ----------
+    def _set_src(self, v):
+        self.src = v
+        self._paint()
+        self.refresh()
+
+    def _set_kind(self, v):
+        self.kind = v
+        self._paint()
+        self.refresh()
+
+    def _set_days(self, days, txt):
+        self._days = days
+        self.days_mb.configure(text=txt)
+        self.refresh()
+
+    def _set_view(self, v):
+        self.view.set(v)
+        self._paint()
+        self._show_tree()
+        self.refresh()
+
+    def _clear_filter(self):
+        self.src, self.kind, self._days = "", "", 0
+        self.kw_var.set("")
+        self.days_mb.configure(text=tr("不限时间") + " ▾")
+        self._paint()
+        self.refresh()
+
+    def _since(self):
+        if not self._days:
+            return 0
+        return int(time.time()) - self._days * 86400
+
+    # ---------- 刷新 ----------
+    def refresh(self):
+        rows = self.hist.rows(self.src, self.kind, self.kw_var.get().strip(), self._since())
+        total = len(rows)
+        shown = rows[:self.LIMIT]
+        self._rows = shown
+        self._idx = {k: r for k, r in rows}
+        self._grp = {}
+        self.missing = 0
+        if self.view.get() == "album":
+            self._fill_album()
+        else:
+            self._fill_detail(shown)
+        size = sum(int(r.get("size") or 0) for _k, r in shown)
+        txt = tr("共 %d 条 · %s") % (total, _mb(size))
+        if total > len(shown):
+            txt += tr("　（只显示最近 %d 条）") % len(shown)
+        if self.missing:
+            txt += tr("　· %d 个文件已不在盘上") % self.missing
+        self.stat.configure(text=txt)
+
+    def _missing_of(self, r):
+        p = r.get("path") or ""
+        return not (p and os.path.exists(p))
+
+    def _fill_detail(self, rows):
+        self.tree.delete(*self.tree.get_children())
+        self.missing = 0
+        for k, r in rows:
+            lost = self._missing_of(r)
+            if lost:
+                self.missing += 1
+            sz = r.get("size") or 0
+            self.tree.insert("", "end", iid=k, tags=("lost",) if lost else (),
+                             values=(_when(r.get("t")),
+                                     tr(_SRC_LABEL.get(r.get("src"), "")) or "—",
+                                     tr(_KIND_LABEL.get(r.get("kind"), "")) or "—",
+                                     r.get("title") or tr("（无标题）"),
+                                     r.get("album") or "—",
+                                     _mb(sz) if sz else "—",
+                                     tr("已丢失") if lost else tr("在盘")))
+
+    def _fill_album(self):
+        self.atree.delete(*self.atree.get_children())
+        for i, (src, album, n, size, last, items) in enumerate(
+                self.hist.albums(self.src, self.kind, self.kw_var.get().strip(),
+                                 self._since())):
+            miss = sum(1 for _k, r in items if self._missing_of(r))
+            self.missing += miss
+            gid = "g:%d" % i
+            self._grp[gid] = [r for _k, r in items]
+            self.atree.insert("", "end", iid=gid, open=False, tags=("grp",),
+                              text=album,
+                              values=(_when(last), tr(_SRC_LABEL.get(src, "")) or "—",
+                                      tr("%d 条") % n, _mb(size),
+                                      tr("%d 个丢失") % miss if miss else tr("都在")))
+            for key, r in items:
+                lost = self._missing_of(r)
+                sz = r.get("size") or 0
+                self.atree.insert(gid, "end", iid="r:" + key,
+                                  tags=("lost",) if lost else (),
+                                  text=r.get("title") or tr("（无标题）"),
+                                  values=(_when(r.get("t")),
+                                          tr(_SRC_LABEL.get(r.get("src"), "")) or "—",
+                                          tr(_KIND_LABEL.get(r.get("kind"), "")) or "—",
+                                          _mb(sz) if sz else "—",
+                                          tr("已丢失") if lost else tr("在盘")))
+
+    # ---------- 选中项 ----------
+    def _tree(self):
+        return self.atree if self.view.get() == "album" else self.tree
+
+    def _sel(self):
+        """返回 (iid, rec)；父行返回 (iid, None)，没选中返回 (None, None)"""
+        tv = self._tree()
+        sel = tv.selection()
+        if not sel:
+            return None, None
+        iid = sel[0]
+        if iid.startswith("g:"):
+            return iid, None
+        k = iid[2:] if iid.startswith("r:") else iid
+        return iid, self._idx.get(k)
+
+    def _album_members(self, iid):
+        return self._grp.get(iid) or []
+
+    def _on_double(self, tv):
+        iid, rec = self._sel()
+        if not iid:
+            return
+        if rec is None:
+            self.open_dir()
+        else:
+            self.open_file()
+
+    # ---------- 动作 ----------
+    def open_file(self):
+        iid, r = self._sel()
+        if not iid:
+            return
+        if r is None:
+            self.open_dir()
+            return
+        p = r.get("path") or ""
+        if p and os.path.exists(p):
+            try:
+                os.startfile(p)
+            except Exception as e:
+                messagebox.showerror(tr("打不开"), str(e))
+        else:
+            messagebox.showinfo(tr("文件不在了"),
+                                tr("这条记录的文件已经被移动或删掉了。\n\n原路径：\n%s")
+                                % (p or tr("（没记录）")))
+
+    def open_dir(self):
+        iid, r = self._sel()
+        if not iid:
+            return
+        if r is None:
+            members = self._album_members(iid)
+            p = ""
+            for m in members:
+                q = m.get("path") or ""
+                if q and os.path.exists(q):
+                    p = q
+                    break
+            if not p and members:
+                p = members[0].get("path") or ""
+        else:
+            p = r.get("path") or ""
+        d = os.path.dirname(p) if p else ""
+        if d and os.path.isdir(d):
+            try:
+                # 先在资源管理器里选中这个文件，比只打开文件夹好找
+                if p and os.path.exists(p):
+                    import subprocess
+                    subprocess.Popen(["explorer", "/select,%s" % p.replace("/", "\\")])
+                else:
+                    os.startfile(d)
+            except Exception as e:
+                messagebox.showerror(tr("打不开"), str(e))
+        else:
+            messagebox.showinfo(tr("目录不在"), tr("文件夹已经不存在了：\n%s")
+                                % (d or tr("（没记录）")))
+
+    def open_page(self):
+        iid, r = self._sel()
+        if not iid or r is None:
+            return
+        u = (r.get("page") or "").strip()
+        if not u:
+            messagebox.showinfo(tr("没有原页面"),
+                                tr("这条是扫描磁盘补录的，当时没记页面地址。"))
+            return
+        self.app._open_url(u)
+
+    def copy_title(self):
+        iid, r = self._sel()
+        if not iid:
+            return
+        if r is None:
+            txt = self.atree.item(iid, "text")
+        else:
+            txt = r.get("title") or ""
+        if not txt:
+            return
+        self.clipboard_clear()
+        self.clipboard_append(txt)
+        self.app.log(tr("已复制标题：%s") % (txt[:40] + ("…" if len(txt) > 40 else "")))
+
+    def _on_right(self, ev):
+        tv = ev.widget
+        row = tv.identify_row(ev.y)
+        if row:
+            tv.selection_set(row)
+        _, r = self._sel()
+        m = tk.Menu(self, tearoff=0, bg=PANEL2, fg=FG, font=FONT_S,
+                    activebackground=CYAN, activeforeground=BG, bd=0)
+        if r is None:
+            m.add_command(label=tr("打开专辑目录"), command=self.open_dir)
+            m.add_command(label=tr("复制专辑名"), command=self.copy_title)
+        else:
+            m.add_command(label=tr("打开文件"), command=self.open_file)
+            m.add_command(label=tr("打开所在目录"), command=self.open_dir)
+            m.add_command(label=tr("打开原页面"), command=self.open_page)
+            m.add_command(label=tr("复制标题"), command=self.copy_title)
+            m.add_separator()
+            m.add_command(label=tr("删除这条记录"), command=self._remove)
+        try:
+            m.tk_popup(ev.x_root, ev.y_root)
+        finally:
+            m.grab_release()
+
+    def _remove(self):
+        tv = self._tree()
+        sel = [i for i in tv.selection() if not i.startswith("g:")]
+        if not sel:
+            return
+        keys = [i[2:] if i.startswith("r:") else i for i in sel]
+        if not messagebox.askyesno(tr("删除记录"),
+                                   tr("删掉 %d 条下载记录？\n\n只删这份账，"
+                                      "磁盘上的文件一个都不动。") % len(keys)):
+            return
+        for k in keys:
+            try:
+                self.hist.remove(k)
+            except Exception:
+                pass
+        self.app.log(tr("已从下载历史里删掉 %d 条记录（文件没动）") % len(keys))
+        self.refresh()
+
+    def clear_all(self):
+        if not messagebox.askyesno(tr("清空历史"),
+                                   tr("把所有下载记录都清掉？\n\n只删这份账，"
+                                      "磁盘上的文件一个都不动。")):
+            return
+        self.hist.clear()
+        self.app.log(tr("下载历史已清空（文件没动）"))
+        self.refresh()
+
+    def export_csv(self):
+        if not self._rows:
+            messagebox.showinfo(tr("还没有记录"), tr("这个筛选下一条都没有。"))
+            return
+        p = filedialog.asksaveasfilename(
+            title=tr("导出下载历史"), defaultextension=".csv",
+            initialfile=tr("下载历史.csv"), filetypes=[(tr("CSV 表格"), "*.csv")])
+        if not p:
+            return
+        try:
+            n = self.hist.export_csv(p, self._rows)
+            self.app.log(tr("已导出 %d 条下载记录 → %s") % (n, p))
+            messagebox.showinfo(tr("导出好了"), tr("共 %d 条，存到：\n%s") % (n, p))
+        except Exception as e:
+            messagebox.showerror(tr("导出失败"), str(e))
+
+    def scan(self):
+        """扫下载目录，把这一版之前下过的补进来"""
+        d = ""
+        try:
+            d = (self.app.dir_var.get() or "").strip()
+        except Exception:
+            d = ""
+        if not d:
+            d = getattr(self.app, "download_dir", "") or default_download_dir()
+        if not messagebox.askyesno(
+                tr("扫描补录"),
+                tr("扫描这个目录里已经下过的文件，补进历史：\n\n%s\n\n"
+                   "只按文件名反推（日期 + 标题），不会改动任何文件。") % d):
+            return
+        self.configure(cursor="watch")
+        self.update_idletasks()
+        try:
+            added, files = self.hist.scan(d, log=self.app.log)
+            self.app.log(tr("扫描 %d 个文件，补录 %d 条") % (files, added))
+            if not added:
+                messagebox.showinfo(tr("扫描完成"),
+                                    tr("看了 %d 个文件，没有新的可补（要么都记过了，"
+                                       "要么这个目录下没有抖音 / B站 / 喜马拉雅的文件）。")
+                                    % files)
+        except Exception as e:
+            messagebox.showerror(tr("扫描出错"), str(e))
+        finally:
+            try:
+                self.configure(cursor="")
+            except Exception:
+                pass
+        self.refresh()
+
+
+
 class Bar(tk.Frame):
     """自绘进度条。ttk 的进度条在暗色主题下会露出白底，很扎眼"""
 
@@ -1466,6 +2033,7 @@ class App:
         self.vault = Vault()
         self.meta = Meta()
         self.failq = FailQueue()
+        self.hist = History()
         self.browser = None
         self.cdp = None
         self.collector = None
@@ -1931,6 +2499,7 @@ class App:
         self._btn(bar, tr("免责"), self.open_disclaimer, "ghost").pack(side="right", padx=(0, 6), pady=5)
         self._btn(bar, tr("使用说明"), self.show_help, "ghost").pack(side="right", padx=(0, 6), pady=5)
         self._btn(bar, tr("作品库"), self.open_works, "normal").pack(side="right", padx=(0, 6), pady=5)
+        self._btn(bar, tr("下载历史"), self.open_history, "normal").pack(side="right", padx=(0, 6), pady=5)
         self._btn(bar, tr("账号库"), self.open_vault, "primary").pack(side="right", padx=(0, 8), pady=5)
 
         # ---------- ① 内容源 + 列表 ----------
@@ -3782,6 +4351,18 @@ class App:
             pass
         self._work_win = WorkWindow(self)
 
+    def open_history(self):
+        try:
+            w = getattr(self, "_hist_win", None)
+            if w is not None and w.winfo_exists():
+                w.lift()
+                w.focus_force()
+                w.refresh()
+                return
+        except Exception:
+            pass
+        self._hist_win = HistoryWindow(self)
+
     def _acc_file(self):
         return os.path.join(app_dir(), "账号列表.json")
 
@@ -4511,8 +5092,22 @@ class App:
 
     def _on_item_done(self, job, path):
         uid = getattr(job, "uid", "") or self.secuid
+        ext = os.path.splitext(path or "")[1].lower()
+        kind = ("audio" if ext in (".m4a", ".mp3", ".aac", ".flac", ".wav", ".ogg")
+                else ("video" if ext in (".mp4", ".webm", ".mov", ".flv", ".mkv")
+                      else ("image" if ext in (".jpg", ".jpeg", ".png", ".webp",
+                                               ".gif", ".heic") else "")))
         self.store.mark(uid, job.aid)
         self.store.save()
+        # 下载历史：三个来源都记。这里只落元数据，写失败绝不能拖累下载
+        try:
+            self.hist.add(getattr(job, "src", "") or self.source, uid, job.aid,
+                          title=getattr(job, "label", "") or "",
+                          album=getattr(job, "album", "") or "",
+                          kind=kind, path=path,
+                          page=getattr(job, "page", "") or "")
+        except Exception:
+            pass
         # 作品元数据只有抖音那条链路有，音频不去凑这个表
         if self.source != "xm":
             try:
@@ -4555,6 +5150,12 @@ class App:
             elif host in ("lalan-journal.github.io", "podcatcher962.github.io"):
                 ok = True
             elif host in ("www.bilibili.com", "bilibili.com") and path.startswith("/video/"):
+                ok = True
+            # 下载历史里「打开原页面」只放行作品 / 单集页，别的一概不认
+            elif host in ("www.douyin.com", "douyin.com") and (
+                    path.startswith("/video/") or path.startswith("/note/")):
+                ok = True
+            elif host in ("www.ximalaya.com", "ximalaya.com") and path.startswith("/sound/"):
                 ok = True
         if not ok:
             self.log(tr("已拦下不在名单里的地址：%s") % url)
@@ -4696,6 +5297,7 @@ class App:
             self.store.save()
             # 元数据是攒够 25 条才落盘的，退出必须强制写一次
             self.meta.save(force=True)
+            self.hist.save(force=True)
             self.failq.save()
             self.vault.save()
             self._save_bili()
@@ -4896,6 +5498,33 @@ def _selfcheck():
             out.append("bilibili view ok：《%s》%d 条" % ((_tt or "")[:16], len(_eps)))
     except Exception as e:
         out.append("bilibili 失败 %s: %s" % (type(e).__name__, e))
+
+    # ④c 下载历史：记账 → 查询 → 聚合 → 补录，四条路各走一步
+    try:
+        import tempfile
+        from engine.history import History
+        _td = tempfile.mkdtemp(prefix="hchk_")
+        _h = History()
+        _h.path = os.path.join(_td, "下载历史.json")
+        _h.data = {"version": 1, "items": {}}
+        _h._by_path = {}
+        _p = os.path.join(_td, "B站", "某合集", "20261213_标题_123456.m4a")
+        os.makedirs(os.path.dirname(_p), exist_ok=True)
+        with open(_p, "wb") as _f:
+            _f.write(b"x" * 2048)
+        _h.add("bili", "bili:BV1x", "BV1x_1_audio", "标题", "某合集", "audio", _p)
+        _q = os.path.join(_td, "喜马拉雅", "某专辑", "20261212_另一条_654321.m4a")
+        os.makedirs(os.path.dirname(_q), exist_ok=True)
+        with open(_q, "wb") as _f:
+            _f.write(b"y" * 1024)
+        _got = len(_h.rows())
+        _alb = len(_h.albums())
+        _added, _files = _h.scan(_td)
+        out.append("history ok：记 %d 条 → 查 %d / 专辑 %d / 补录 %d（扫 %d 文件）"
+                   % (_h.count(), _got, _alb, _added, _files))
+        shutil.rmtree(_td, ignore_errors=True)
+    except Exception as e:
+        out.append("history 失败 %s: %s" % (type(e).__name__, e))
 
     # ④ tkinter 能不能建根
     try:

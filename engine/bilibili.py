@@ -509,7 +509,12 @@ def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
         # 下之前让下载器各探一小段挑最快的（见 downloader.probe_best）
         jobs.append(Job(url, os.path.join(folder, fname), tid,
                         e.get("title") or head, uid=uid,
-                        urls=m.get("urls") or [url]))
+                        urls=m.get("urls") or [url],
+                        src="bili",
+                        album=(clean(title or "", 40) if multi else ""),
+                        page=("https://www.bilibili.com/video/%s/%s"
+                              % (bvid, ("?p=%d" % int(e.get("no") or 1))
+                                 if int(e.get("no") or 1) > 1 else ""))))
         if m.get("size"):
             say("  · %s，约 %.1f MB" % (ext.upper(), m["size"] / 1048576.0))
         kept += 1

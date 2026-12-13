@@ -350,5 +350,7 @@ def build_jobs(tracks, download_root, album_title, uid,
         else:
             folder = base
         jobs.append(Job(src, os.path.join(folder, head + ".m4a"),
-                        tid, it.get("title") or "", uid=uid))
+                        tid, it.get("title") or "", uid=uid,
+                        src="xm", album=album_title or "",
+                        page="https://www.ximalaya.com/sound/%s" % tid))
     return jobs, stat

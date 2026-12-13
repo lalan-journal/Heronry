@@ -64,9 +64,13 @@ def default_download_dir():
 
 
 class Job:
-    __slots__ = ("url", "path", "aid", "label", "last", "uid", "urls")
+    # src / album / page 只给「下载历史」用：source 是哪个站，album 是合集 /
+    # 专辑 / 账号名，page 是这一条的原页面。下载器本身不看这三个字段。
+    __slots__ = ("url", "path", "aid", "label", "last", "uid", "urls",
+                 "src", "album", "page")
 
-    def __init__(self, url, path, aid, label, last=False, uid="", urls=None):
+    def __init__(self, url, path, aid, label, last=False, uid="", urls=None,
+                 src="", album="", page=""):
         self.url = url
         self.path = path
         self.aid = aid
@@ -77,6 +81,9 @@ class Job:
         # 实测快慢差 20 倍以上（mirrorhw 0.2 MB/s vs mirrorhwb 7.6 MB/s），
         # 下之前各探一小段挑最快的。见 probe_best。
         self.urls = list(urls or [])
+        self.src = src or ""
+        self.album = album or ""
+        self.page = page or ""
 
 
 def _unique_path(path):
@@ -466,14 +473,18 @@ def build_jobs(items, download_root, nick, uid, types="all", skip_done=None,
                     continue
                 idx = "_%02d" % (k + 1) if n > 1 else ""
                 jobs.append(Job(u, os.path.join(folder, head + idx + "." + ext_of(u, "jpg")),
-                                aid, head + idx, uid=uid))
+                                aid, head + idx, uid=uid, src="douyin",
+                                album=nick or "",
+                                page="https://www.douyin.com/note/%s" % aid))
         else:
             play = it.get("play") or []
             u = play[0] if play else ((it.get("br") or [{}])[0].get("u") if it.get("br") else None)
             if not u:
                 stat["no_url"] += 1
                 continue
-            jobs.append(Job(u, os.path.join(folder, head + "." + ext_of(u, "mp4")), aid, head, uid=uid))
+            jobs.append(Job(u, os.path.join(folder, head + "." + ext_of(u, "mp4")), aid, head,
+                            uid=uid, src="douyin", album=nick or "",
+                            page="https://www.douyin.com/video/%s" % aid))
     return jobs, stat
 
 

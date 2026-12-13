@@ -47,6 +47,9 @@ Windows 桌面工具。顶部三个按钮切内容源：
 - 每天下过什么、下到哪个目录，记在「账号库」里，下次从库里挑就行
 - 失败的条目单独排队，隔天点「重试失败项」接着下，不用从头再来
 - 作品库按账号/关键词翻已下载的东西，双击直接打开文件
+- 下载历史：三个来源共用一本账，下过的每一条都在——按来源 / 类型 / 时间 /
+  关键词筛，还能「按专辑」把文件夹收成一棵树；文件被删的那行标「已丢失」，
+  记录不丢。「扫描补录」能把这一版之前下过的按文件名补进来
 - 界面中英双语：标题栏右上角点「EN」一键切换，按钮、日志、关于、免责、
   使用说明一起变；账号昵称和磁盘目录名这些属于你的内容原样保留
 - 深色 / 浅色两套配色，也在标题栏右上角切，切完不用重启
@@ -117,6 +120,26 @@ Heronry.exe --selfcheck
 这类打包漏模块的问题。
 
 ## 版本记录
+
+**2.4.5** · 2026-12-13
+
+- 新增「下载历史」：三个内容源共用一本账，下载成功一条记一条 —— 来源、类型、
+  标题、专辑 / 合集、文件路径、大小、原始页面地址，一屏看全
+- 按来源 / 类型 / 时间 / 关键词（标题、专辑、文件名、条目编号）筛；
+  「按专辑」把磁盘上散着的文件夹收成一棵树，一个合集 / 专辑 / 账号一行，
+  父行写「12 条 · 1 个丢失」，点开就是里面每一条
+- 双击打开文件、打开所在目录（在资源管理器里直接选中它）、打开原页面、
+  复制标题、导出 CSV
+- 文件被挪走或删掉的那行标「已丢失」并灰掉 —— 它是「下过什么」的账本，
+  不是「磁盘上有什么」的清单，两件事不一样
+- 「删除这条记录」「清空历史」只删账，磁盘上的文件一个都不动
+- 「扫描补录」把这一版之前下过的按文件名补进来（B站 / 喜马拉雅 / 抖音三种
+  命名规则都认），只读，不改动任何文件
+- 记录落在 exe 旁边的 `下载历史.json`，明文，能备份、能带走、能直接看
+- 实测：新增 37 项记账 / 查询 / 聚合 / 补录 / 并发写 / 坏账本回归、
+  25 项界面回归（筛选 4 / 搜索 3 / 专辑视图 4 / 动作与删除 7 / 空账本 2）全过；
+  原 2.4.4 的 40 项、B 站 64 项、下载器 14 项等既有回归全过；
+  中英词条 611 条 0 缺
 
 **2.4.4** · 2026-12-13
 
@@ -378,6 +401,13 @@ Three sources, switched by the buttons at the top of the window:
   With the Bilibili source a link copied on the web fills the box by itself;
   click the hint bar to actually add it
 - Audio is saved exactly as served: M4A (AAC), no transcoding
+- **Download history** — one ledger for all three sources: every finished
+  download is recorded with its source, title, album, path, size and page
+  address. Filter by source / kind / time / keyword, or switch to *By album*
+  to fold the folders on disk into a tree. Rows whose file has been moved or
+  deleted are greyed out and marked *Missing* — the record stays.
+  *Scan & backfill* adds whatever was downloaded before this version, read
+  from file names only
 
 The interface is bilingual (Chinese / English) and comes in a dark or a light
 palette — both switched from the two buttons at the top right corner, without
