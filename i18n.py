@@ -507,8 +507,9 @@ EN = {
     "   · 抖音 · 视频 / 图文：走浏览器采集，要扫一次码登录；\n"
     "   · 喜马拉雅 · 播客音频：只读专辑自己的公开 RSS，不用浏览器、不用登录、不碰付费墙；\n"
     "     免费播客有 Feed，会员 / 付费专辑服务端直接返回空，本来就抓不到。\n"
-    "   · 音频原样存成 M4A（手机、电脑、剪辑软件都能直接放），不转码，不损失音质；\n"
-    "     要 MP3 就勾「转成 MP3」，那个组件是可选的，不装照样能下。\n\n"
+    "   · 音频默认原样存成 M4A（手机、电脑、剪辑软件都能直接放），不转码，不损失音质；\n"
+    "     要 MP3 就在「下载格式」里挑 128K / 192K / 320K —— 转码在本机做，会多花点时间，\n"
+    "     进度就显示在下拉框右边那行；不挑就一直存原样，谁也不多等。\n\n"
     "① 添加要备份的账号（可以加很多个）\n"
     "   · 直接打 Douyin 号（如 91718726759）或昵称 → 点「添加」，程序自己去搜；\n"
     "     搜到多个同名账号会弹窗让你选，绝不替你猜。\n"
@@ -541,10 +542,11 @@ EN = {
         "login, no paywall;\n"
         "     free podcasts have a feed; member and paid albums return nothing, so they are out "
         "of reach by design.\n"
-        "   · Audio is saved as M4A untouched (phones, computers and editors all play it) — no "
-        "transcoding, no quality loss;\n"
-        "     tick Convert to MP3 if you want MP3 — that add-on is optional, downloading works "
-        "without it.\n\n"
+        "   · Audio is saved as M4A untouched by default (phones, computers and editors all play "
+        "it) — no transcoding, no quality loss;\n"
+        "     pick 128K / 192K / 320K under Download format if you want MP3: conversion runs on "
+        "this machine and takes a little time,\n"
+        "     with the progress right next to that menu. Leave it as is and nothing waits.\n\n"
         "① Add the accounts to archive (as many as you like)\n"
         "   · Type a Douyin ID (e.g. 91718726759) or a nickname → press \"Add\"; the app searches "
         "for it.\n"
@@ -709,7 +711,7 @@ EN = {
     "已停止，剩下的不再处理": "Stopped; the rest is skipped",
     "本地已记录 %d 个": "%d items on record",
     "非官方工具 · 由个人开发，与抖音、哔哩哔哩、喜马拉雅及其运营方没有隶属、合作或授权关系；名字里的平台名只说明能处理哪家的内容。": "Unofficial tool · made by one person, with no affiliation, partnership or authorisation from Douyin, Bilibili or Ximalaya; the platform names only say what kind of content it handles.",
-    "三个内容源：抖音账号主页上公开的视频、图文；B 站公开的视频与音频；喜马拉雅免费播客专辑的音频。都按日期归档，下过的自动跳过，多个账号 / 视频 / 专辑排队，没下全的会自己补一遍。喜马拉雅只读专辑自己的公开 RSS，会员和付费专辑根本没有 Feed，也就抓不到；B 站只取公开能看的部分，付费与充电专属直接跳过。音频都原样保存成 M4A，不转码、不损失音质。": "Three sources: public posts from Douyin account pages; public videos and audio from Bilibili; audio from free Ximalaya podcast albums. All filed by date, anything already downloaded is skipped, accounts / videos / albums queue up, and a partial run tops itself up. Ximalaya only reads an album's own public RSS — members-only and paid albums have no feed at all, so they cannot be reached. Bilibili only takes what is publicly watchable; paid and members-only videos are skipped outright. Audio is saved as M4A exactly as served, no re-encoding.",
+    "三个内容源：抖音账号主页上公开的视频、图文；B 站公开的视频与音频；喜马拉雅免费播客专辑的音频。都按日期归档，下过的自动跳过，多个账号 / 视频 / 专辑排队，没下全的会自己补一遍。喜马拉雅只读专辑自己的公开 RSS，会员和付费专辑根本没有 Feed，也就抓不到；B 站只取公开能看的部分，付费与充电专属直接跳过。音频默认原样保存成 M4A；想要 MP3 就在「下载格式」里挑码率，转码在本机做。": "Three sources: public posts from Douyin account pages; public videos and audio from Bilibili; audio from free Ximalaya podcast albums. All filed by date, anything already downloaded is skipped, accounts / videos / albums queue up, and a partial run tops itself up. Ximalaya only reads an album's own public RSS — members-only and paid albums have no feed at all, so they cannot be reached. Bilibili only takes what is publicly watchable; paid and members-only videos are skipped outright. Audio is saved as M4A exactly as served by default; pick an MP3 bitrate under Download format if you want MP3 — that conversion runs on your machine.",
     "抖音源平时不联网。选喜马拉雅要连 www.ximalaya.com 读公开 RSS，再连 xmcdn.com 取文件；选 B 站要连 api.bilibili.com 读视频信息，再连 bilivideo.com 取文件本身。三处都只读、不登录、不上传任何内容；「检查更新」是唯一一次主动去 api.github.com 的请求，带上软件名与版本号，不带标识。": "The Douyin source stays offline. Ximalaya reads public RSS from www.ximalaya.com and fetches files from xmcdn.com; Bilibili reads video info from api.bilibili.com and fetches files from bilivideo.com. All three are read-only, never log in and upload nothing. The one request this app ever makes on its own is Check for updates to api.github.com, carrying the app name and version, no identifiers.",
     "抖音采集用的是系统自带的 Edge，登录状态只存在本机这个目录里；喜马拉雅和 B 站都不用浏览器，也不需要登录。": "Douyin collection drives the built-in Edge; the login state lives only in this folder on your machine. Ximalaya and Bilibili need no browser and no login.",
     "本软件由个人开发，与抖音、哔哩哔哩、喜马拉雅及其运营方没有隶属、合作或授权关系。名字里出现平台名称，只是说明能处理哪个平台的内容，不带官方色彩，也没有得到平台的认可或推荐。": "This app is made by one person, with no affiliation, partnership or authorisation from Douyin, Bilibili or Ximalaya. Platform names appear only to say which platform's content it handles; they carry no official status, and no platform has endorsed or recommended it.",
@@ -1037,3 +1039,46 @@ _EN_250 = {
     "还是没有": "still missing",
 }
 EN.update(_EN_250)
+
+_EN_260 = {
+    # ---------- 下载格式（内置转码） ----------
+    "下载格式": "Download format",
+    "原样保存（不转码）": "Keep as is (no conversion)",
+    "保留原文件": "Keep the original",
+    "组件": "Codec",
+    "内置组件 · 第一次转码时自动就位":
+        "Built in · unpacked on the first conversion",
+    "没找到转码组件": "No codec found",
+    "下载格式：原样保存，不转码": "Download format: keep as is, no conversion",
+    "下载格式：MP3 %dK，下载完一条条转":
+        "Download format: MP3 %dK, converted one item at a time",
+    "没找到转码组件，这次先存原文件（右边「组件」里能看到状态）":
+        "No codec found, so this one is saved as is (the Codec button on the right shows why)",
+    "第一次转码，先把内置的 ffmpeg 解出来（只这一次）":
+        "First conversion: unpacking the built-in ffmpeg (this happens once)",
+    "正在解出内置组件 %d%%": "Unpacking the built-in codec %d%%",
+    "转码 %d%%（%s / %s）": "Converting %d%% (%s / %s)",
+    " · 后面还有 %d 个": " · %d more queued",
+    "格式：M4A，可选转 MP3": "Format: M4A, MP3 optional",
+    "格式：MP3 %dK · 下载完自动转": "Format: MP3 %dK · converted after download",
+    "音频是 B 站自己的 AAC 流": "Audio is Bilibili's own AAC stream",
+
+    # ---------- 组件窗口 ----------
+    "转码组件是内置的": "The codec is built in",
+    "这个软件自带 ffmpeg（约 100 MB），第一次转码时自动解到下面这个目录，只做一次；之后完全离线也能转。":
+        "ffmpeg (about 100 MB) ships inside this app. On the first conversion it is unpacked "
+        "into the folder below — once, and offline from then on.",
+    "解出来会放在：%s": "It gets unpacked to: %s",
+    "已经好了：ffmpeg %s": "Ready: ffmpeg %s",
+    "已经好了": "Ready",
+    "还没解出来 · 第一次转码时自动就位":
+        "Not unpacked yet · happens automatically on the first conversion",
+    "这个位置没带组件（源码运行时就是这样）":
+        "No codec in this location (that is what a source run looks like)",
+    "要是解不出来（目录只读、被杀毒软件拦了），也可以自己下个 ffmpeg，把 ffmpeg.exe 放进上面这个目录，再点「重新检测」。":
+        "If it cannot be unpacked (read-only folder, blocked by antivirus), download ffmpeg "
+        "yourself, drop ffmpeg.exe into the folder above and press Recheck.",
+    "解包只读自己这个 exe，不联网、不下载、不传任何东西。":
+        "Unpacking only reads this app's own exe: no network, no download, nothing sent out.",
+}
+EN.update(_EN_260)
