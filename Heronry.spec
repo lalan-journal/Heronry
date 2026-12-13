@@ -7,6 +7,7 @@ hiddenimports += collect_submodules('engine')
 hiddenimports += ['i18n', 'winreg', 'ssl', '_ssl', 'http.client',
                   'urllib.request', 'urllib.error', 'urllib.parse',
                   'socket', 'base64', 'csv',
+                  'subprocess', 'queue', 'shutil', 'wave', 'struct', 'math',
                   'tkinter', 'tkinter.ttk', 'tkinter.filedialog', 'tkinter.messagebox']
 
 
