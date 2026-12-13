@@ -838,3 +838,67 @@ _EN_231C = {
         'Commas or new lines separate several albums · free podcasts only · know just a name? Click Search',
 }
 EN.update(_EN_231C)
+
+
+# ---------- 2.4.4（右键菜单 / 剪贴板自动填入 / 选集） ----------
+_EN_244 = {
+    "粘贴":
+        "Paste",
+    "复制":
+        "Copy",
+    "剪切":
+        "Cut",
+    "剪贴板里没有文字":
+        "Nothing to paste - the clipboard has no text",
+    "剪贴板里有个 B 站链接，点这里直接加入":
+        "A Bilibili link is on the clipboard - click here to add it",
+    "剪贴板里有个 B 站链接，已填到上面的框里 — 点这里直接加入":
+        "A Bilibili link is on the clipboard and already in the box above - click here to add it",
+    "选集":
+        "Pick episodes",
+    "选集 — %s":
+        "Pick episodes - %s",
+    "B 站视频":
+        "Bilibili video",
+    "先在列表里点一下要挑集的视频。":
+        "Click a video in the list first.",
+    "只想下其中几集：双击这一条，或者点「选集」":
+        "Only want some episodes? Double-click this line, or click Pick episodes",
+    "已选 %d":
+        "%d picked",
+    "已选 %d 集":
+        "%d episodes picked",
+    "共 %d 集，已选 %d 集":
+        "%d episodes, %d picked",
+    "《%s》选了 %d / %d 集":
+        "%s: picked %d of %d episodes",
+    "点一下勾上 / 再点取消；全勾着就是整章全下":
+        "Click to tick, click again to untick. All ticked means the whole season.",
+    "第 %d 集":
+        "Episode %d",
+    "全不选":
+        "None",
+    "反选":
+        "Invert",
+    "一集都没勾，那就别下这条了。":
+        "Nothing ticked - there is nothing to download for this one.",
+    "正在读取分集…":
+        "Reading the episode list...",
+    "读不到这一条":
+        "Could not read this one",
+    "读不到分集：%s":
+        "Could not read the episode list: %s",
+    "这一条只有一集":
+        "Just one episode",
+    "单个视频不用挑，直接下载就行。":
+        "A single video needs no picking - just download it.",
+    "选集里那几集这次没取到，改成整章下":
+        "The picked episodes were not returned this time - downloading the whole season instead",
+    "这条只勾了 %d 集，其余不下":
+        "Only %d picked for this one - the rest are skipped",
+    "粘链接 / BV 号（如 BV1GJ411x7h7）/ av 号 / b23.tv 短链；从网页复制会自动填上来":
+        "Paste a link, BV ID (e.g. BV1GJ411x7h7), av ID or b23.tv short link · copying on the web fills it in",
+    "合集 / 多 P 默认整章全下，双击条目或点「选集」可只挑几集；付费 / 充电专属会跳过":
+        "Seasons and multi-part videos download in full by default · double-click a line to pick episodes · paid or members-only ones are skipped",
+}
+EN.update(_EN_244)
