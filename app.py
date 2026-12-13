@@ -31,7 +31,7 @@ from engine.vault import Vault
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.4.3"
+VERSION = "2.4.4"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
@@ -1500,6 +1500,8 @@ class App:
         # 上次没下完的，从磁盘捞回来，按钮上直接显示还剩几个
         self.pending_failed = self.failq.jobs()
         self._clip_last = ""                   # 剪贴板里已经提示过的内容，别反复弹
+        self._clip_url = ""                    # 提示条对应的地址
+        self._clip_auto = ""                   # 上一次由剪贴板自动填进输入框的内容
         self._search_lock = threading.Lock()   # search_users 会清 handler，不能并发跑
         self.download_dir = default_download_dir()
         self._cur_base = ""                    # 当前账号的落地目录，写账号库用
@@ -1567,7 +1569,70 @@ class App:
                      highlightbackground=LINE, highlightcolor=CYAN)
         if width:
             e.configure(width=width)
+        # 右键就能粘：不是每个人都知道 Ctrl+V，笔记本上还有触控板
+        for seq in ("<Button-3>", "<Button-2>"):        # Windows / Linux 都照顾到
+            e.bind(seq, lambda ev, w=e: self._entry_menu(w, ev))
         return e
+
+    def _entry_menu(self, e, ev):
+        """输入框右键菜单：粘贴 / 复制 / 剪切 / 全选 / 清空"""
+        try:
+            e.focus_set()
+        except Exception:
+            pass
+        m = tk.Menu(self.root, tearoff=0, bg=PANEL2, fg=FG, bd=0,
+                    activebackground=CYAN, activeforeground=ON_ACCENT, font=FONT_S)
+        m.add_command(label=tr("粘贴"), command=lambda: self._entry_paste(e))
+        m.add_command(label=tr("复制"), command=lambda: self._entry_copy(e, False))
+        m.add_command(label=tr("剪切"), command=lambda: self._entry_copy(e, True))
+        m.add_separator()
+        m.add_command(label=tr("全选"),
+                      command=lambda: (e.selection_range(0, "end"), e.icursor("end")))
+        m.add_command(label=tr("清空"), command=lambda: e.delete(0, "end"))
+        try:
+            m.tk_popup(ev.x_root, ev.y_root)
+        finally:
+            try:
+                m.grab_release()
+            except Exception:
+                pass
+            try:
+                m.destroy()
+            except Exception:
+                pass
+
+    def _entry_paste(self, e):
+        try:
+            txt = self.root.clipboard_get() or ""
+        except Exception:
+            self.log(tr("剪贴板里没有文字"))
+            return
+        # 单行输入框塞不进换行：分享文案里那种多行文本压成一行，解析照样认
+        txt = txt.replace("\r\n", " ").replace("\n", " ").replace("\r", " ")
+        try:
+            e.delete("sel.first", "sel.last")
+        except Exception:
+            pass
+        try:
+            e.insert("insert", txt)
+        except Exception:
+            pass
+        e.focus_set()
+
+    def _entry_copy(self, e, cut=False):
+        try:
+            txt = e.selection_get()
+        except Exception:
+            txt = ""
+        if not txt:
+            return
+        self.root.clipboard_clear()
+        self.root.clipboard_append(txt)
+        if cut:
+            try:
+                e.delete("sel.first", "sel.last")
+            except Exception:
+                pass
 
     def _label(self, parent, text, fg=FG, font=FONT, **kw):
         return tk.Label(parent, text=text, bg=kw.pop("bg", BG), fg=fg, font=font, **kw)
@@ -1919,10 +1984,11 @@ class App:
                                    "只知道名字就点「搜名称」，双击列表里的专辑能打开网页核对"),
                      bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 5))
         elif _bili:
-            tk.Label(body1, text=tr("粘视频链接、BV 号、av 号，或 b23.tv 短链（如 BV1GJ411x7h7）"),
+            tk.Label(body1, text=tr("粘链接 / BV 号（如 BV1GJ411x7h7）/ av 号 / b23.tv 短链；"
+                                   "从网页复制会自动填上来"),
                      bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 2))
-            tk.Label(body1, text=tr("多 P 视频一次全要；属于合集的整章一起下；"
-                                   "只取公开能看的部分，付费 / 充电专属会跳过"),
+            tk.Label(body1, text=tr("合集 / 多 P 默认整章全下，双击条目或点「选集」可只挑几集；"
+                                   "付费 / 充电专属会跳过"),
                      bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 5))
         else:
             tk.Label(body1, text=tr("粘主页链接 / 分享文案，或直接打 Douyin 号、昵称（如 91718726759）"),
@@ -1951,7 +2017,7 @@ class App:
         self.acc_list.configure(yscrollcommand=absb.set)
         absb.pack(side="right", fill="y")
         self.acc_list.pack(side="left", fill="both", expand=True, padx=4, pady=4)
-        self.acc_list.bind("<Double-Button-1>", self._open_album_sel)
+        self.acc_list.bind("<Double-Button-1>", self._acc_dbl)
 
         row2 = tk.Frame(body1, bg=PANEL)
         row2.pack(fill="x", pady=(8, 0))
@@ -1960,6 +2026,10 @@ class App:
                                     else (self.import_albums if _xm else self.import_list),
                                     "primary")
         self.btn_import.pack(side="left")
+        if _bili:
+            # 合集 / 多 P 就在这一条里挑几集下（不选就整章全下）
+            self._btn(row2, tr("选集"), self._bili_pick_eps, "ghost").pack(
+                side="left", padx=(6, 0))
         self._btn(row2, tr("删除选中"), self.remove_account, "ghost").pack(side="left", padx=(6, 0))
         self._btn(row2, tr("清空列表"), self.clear_accounts, "ghost").pack(side="left", padx=6)
         self.acc_cnt = tk.Label(row2, text=tr("共 0 个"), bg=PANEL, fg=MUTED, font=FONT_S)
@@ -2671,6 +2741,45 @@ class App:
                  font=FONT_S).pack(side="right", padx=(0, 6))
         self._bili_fmt_update()
 
+    def _bili_sel_count(self, it):
+        """这条选了几集。没挑过（=全要）返回 None，别在列表上写「已选 12」"""
+        saved = it.get("eps") or []
+        sel = it.get("sel")
+        if sel is None or not saved:
+            return None
+        try:
+            return len([k for k in sel if 0 <= int(k) < len(saved)])
+        except Exception:
+            return None
+
+    def _bili_pick(self, it, eps_all):
+        """按列表里存的选集，从这次 expand 的结果里挑出真的要下的那几集
+
+        存的是分集表里的下标，比对用 cid —— B 站把顺序换了也认得出来。
+        返回 (条目列表, 是不是真的筛过)。
+        """
+        saved = it.get("eps") or []
+        sel = it.get("sel")
+        if sel is None or not saved:
+            return eps_all, False
+        want = set()
+        for k in sel:
+            try:
+                k = int(k)
+            except Exception:
+                continue
+            if 0 <= k < len(saved):
+                cid = saved[k].get("cid")
+                if cid:
+                    want.add(str(cid))
+        if not want:
+            return eps_all, False
+        got = [e for e in eps_all if str(e.get("cid")) in want]
+        if not got:
+            self.log(tr("选集里那几集这次没取到，改成整章下"))
+            return eps_all, False
+        return got, True
+
     def _bili_ident_of(self, it):
         """parse_inputs 的一条 → 统一的标识（BVxxx / av12345）"""
         if it.get("short"):
@@ -2732,12 +2841,20 @@ class App:
                     kind = tr("多 P")
                 else:
                     kind = tr("单个")
-                self.bili_items.append({"ident": ident, "title": title,
-                                        "n": len(eps), "kind": kind})
+                fresh = {"ident": ident, "title": title,
+                         "n": len(eps), "kind": kind}
+                if len(eps) > 1:
+                    # 顺手把分集目录存下来：选集窗口直接读，不用再联网问一次
+                    fresh["eps"] = [{"cid": e.get("cid"),
+                                     "title": (e.get("title") or "")[:80],
+                                     "no": e.get("no") or 0} for e in eps]
+                self.bili_items.append(fresh)
                 added += 1
                 _sp = bl.span(eps)
                 self.log(tr("已加入：《%s》%s %s %d 集")
                          % (title[:40], kind, _sp, len(eps)))
+                if len(eps) > 1:
+                    self.log(tr("只想下其中几集：双击这一条，或者点「选集」"))
                 self.ui(self.refresh_accounts)
         except Exception as e:
             self.log(tr("批量添加出错：%s") % e)
@@ -2809,6 +2926,222 @@ class App:
             return
         self._open_url("https://www.bilibili.com/video/%s/" % ident)
 
+    def _acc_dbl(self, ev=None):
+        """双击列表：B 站多集就直接挑几集，其余源还是原来的「打开网页核对」"""
+        if self.source == "bili":
+            it = self._bili_sel_item()
+            if it is not None and int(it.get("n") or 0) > 1:
+                self._bili_pick_eps()
+                return
+            self._open_bili_sel()
+            return
+        self._open_album_sel(ev)
+
+    def _bili_sel_item(self):
+        """列表里选中的第一个 B 站条目（没选返回 None）"""
+        try:
+            sel = list(self.acc_list.curselection())
+        except Exception:
+            sel = []
+        if not sel:
+            return None
+        i = int(sel[0])
+        if 0 <= i < len(self.bili_items):
+            return self.bili_items[i]
+        return None
+
+    def _bili_pick_eps(self, ev=None):
+        """选集：合集 / 多 P 里只挑几集下；不挑就整章全下"""
+        if self.source != "bili":
+            return
+        it = self._bili_sel_item()
+        if it is None:
+            messagebox.showinfo(tr("提示"), tr("先在列表里点一下要挑集的视频。"))
+            return
+        eps = it.get("eps") or []
+        if not eps:
+            # 旧版本加的条目没存分集表，联网取一次并回填，以后就不用再问接口
+            self.set_status(tr("正在读取分集…"), ORANGE, True)
+            try:
+                v = self._bili_view(it.get("ident") or "")
+                got, title = bl.expand(v)
+            except Exception as e:
+                self.set_status(tr("读不到这一条"), RED)
+                self.log(tr("读不到分集：%s") % e)
+                return
+            eps = [{"cid": e.get("cid"), "title": (e.get("title") or "")[:80],
+                    "no": e.get("no") or 0} for e in got]
+            it["n"] = len(got) or it.get("n")
+            if title:
+                it["title"] = title
+            it["eps"] = eps
+            self._save_bili()
+            self.refresh_accounts()
+        if len(eps) <= 1:
+            messagebox.showinfo(tr("这一条只有一集"),
+                                tr("单个视频不用挑，直接下载就行。"))
+            return
+        self._bili_eps_win(it, eps)
+
+    def _bili_eps_win(self, it, eps):
+        """选集窗口：每集一个勾，勾着的才下"""
+        old = getattr(self, "_bili_ep_win", None)
+        try:
+            if old is not None and old.winfo_exists():
+                old.lift()
+                old.focus_force()
+                return
+        except Exception:
+            pass
+        title = (it.get("title") or it.get("ident") or "").strip()
+        win = tk.Toplevel(self.root)
+        win.title(tr("选集 — %s") % (title[:40] or tr("B 站视频")))
+        win.configure(bg=BG)
+        try:
+            win.transient(self.root)
+        except Exception:
+            pass
+        self._bili_ep_win = win
+
+        head = tk.Frame(win, bg=BG)
+        head.pack(fill="x", padx=14, pady=(12, 2))
+        tk.Label(head, text=title[:70] or tr("B 站视频"), bg=BG, fg=FG, font=FONT_B,
+                 anchor="w", justify="left").pack(fill="x")
+        tk.Label(head, text=tr("点一下勾上 / 再点取消；全勾着就是整章全下"),
+                 bg=BG, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(2, 0))
+
+        host = tk.Frame(win, bg=PANEL2, highlightthickness=1, highlightbackground=LINE)
+        host.pack(fill="both", expand=True, padx=14, pady=(8, 8))
+        host.rowconfigure(0, weight=1)
+        host.columnconfigure(0, weight=1)
+        cv = tk.Canvas(host, bg=PANEL2, highlightthickness=0, bd=0, takefocus=0)
+        cv.grid(row=0, column=0, sticky="nsew")
+        sb = ttk.Scrollbar(host, orient="vertical", command=cv.yview,
+                           style="Dark.Vertical.TScrollbar")
+        sb.grid(row=0, column=1, sticky="ns")
+        cv.configure(yscrollcommand=sb.set)
+        inner = tk.Frame(cv, bg=PANEL2)
+        wid = cv.create_window((0, 0), window=inner, anchor="nw")
+        cv.bind("<Configure>", lambda e: cv.itemconfigure(wid, width=e.width))
+        inner.bind("<Configure>",
+                   lambda e: cv.configure(scrollregion=(0, 0, e.width, e.height)))
+
+        def roll(e):
+            try:
+                cv.yview_scroll(int(-e.delta / 120), "units")
+            except Exception:
+                pass
+            return "break"            # 别把滚轮事件漏给主窗
+
+        win.bind("<MouseWheel>", roll)
+
+        vars_ = []
+        saved = it.get("eps") or []
+        chosen = None
+        if it.get("sel") is not None:
+            chosen = set()
+            for k in it.get("sel") or []:
+                try:
+                    chosen.add(int(k))
+                except Exception:
+                    pass
+        for i, e in enumerate(eps):
+            v = tk.BooleanVar(value=(chosen is None) or (i in chosen))
+            vars_.append(v)
+            no = e.get("no") or (i + 1)
+            t = (e.get("title") or "").strip() or tr("第 %d 集") % no
+            cb = tk.Checkbutton(inner, text="%02d  %s" % (no, t), variable=v,
+                                bg=PANEL2, fg=FG, selectcolor=PANEL,
+                                activebackground=PANEL2, activeforeground=CYAN,
+                                font=FONT_S, bd=0, highlightthickness=0,
+                                anchor="w", justify="left", wraplength=600,
+                                command=lambda: upd())
+            cb.pack(fill="x", padx=4, pady=1)
+            cb.bind("<MouseWheel>", roll)
+
+        bot = tk.Frame(win, bg=BG)
+        bot.pack(fill="x", padx=14, pady=(0, 12))
+        cnt = tk.Label(bot, text="", bg=BG, fg=CYAN, font=FONT_S)
+        cnt.pack(side="left")
+
+        def upd():
+            n = sum(1 for v in vars_ if v.get())
+            try:
+                cnt.configure(text=tr("共 %d 集，已选 %d 集") % (len(vars_), n))
+            except Exception:
+                pass
+            try:
+                ok_btn.configure(state=("normal" if n else "disabled"))
+            except Exception:
+                pass
+
+        def sel_all():
+            for v in vars_:
+                v.set(True)
+            upd()
+
+        def sel_none():
+            for v in vars_:
+                v.set(False)
+            upd()
+
+        def invert():
+            for v in vars_:
+                v.set(not v.get())
+            upd()
+
+        self._btn(bot, tr("全选"), sel_all, "ghost").pack(side="left", padx=(10, 0))
+        self._btn(bot, tr("全不选"), sel_none, "ghost").pack(side="left", padx=6)
+        self._btn(bot, tr("反选"), invert, "ghost").pack(side="left")
+        ok_btn = self._btn(bot, tr("确定"), None, "primary")
+        ok_btn.pack(side="right")
+
+        def close():
+            try:
+                win.destroy()
+            except Exception:
+                pass
+            if getattr(self, "_bili_ep_win", None) is win:
+                self._bili_ep_win = None
+
+        def apply_sel():
+            idx = [i for i, v in enumerate(vars_) if v.get()]
+            if not idx:
+                messagebox.showinfo(tr("提示"), tr("一集都没勾，那就别下这条了。"))
+                return
+            if len(idx) == len(vars_):
+                it.pop("sel", None)          # 全勾 = 不挑，下次加新集也自动带上
+            else:
+                it["sel"] = idx
+            self._save_bili()
+            self.refresh_accounts()
+            self.refresh_stat()
+            self.log(tr("《%s》选了 %d / %d 集")
+                     % ((it.get("title") or "")[:30], len(idx), len(vars_)))
+            self.set_status(tr("已选 %d 集") % len(idx), GREEN)
+            close()
+
+        ok_btn.configure(command=apply_sel)
+        self._btn(bot, tr("取消"), close, "ghost").pack(side="right", padx=(0, 6))
+
+        upd()
+        try:
+            win.update_idletasks()
+            px, py = self.root.winfo_rootx(), self.root.winfo_rooty()
+            pw, ph = self.root.winfo_width(), self.root.winfo_height()
+            w = min(780, max(520, pw - 120))
+            h = min(600, max(360, len(eps) * 27 + 200))
+            win.geometry("%dx%d+%d+%d"
+                         % (w, h, px + max(0, (pw - w) // 2),
+                            py + max(20, (ph - h) // 3)))
+        except Exception:
+            win.geometry("740x560")
+        try:
+            win.grab_set()
+        except Exception:
+            pass
+        win.protocol("WM_DELETE_WINDOW", close)
+
     def _start_bili_batch(self):
         if not self.bili_items:
             messagebox.showinfo(tr("还没加视频"),
@@ -2868,19 +3201,24 @@ class App:
                 if why:
                     self.log(tr("%s，跳过") % why)
                     continue
-                eps, title = bl.expand(v)
+                eps_all, title = bl.expand(v)
                 if title and title != it.get("title"):
                     it["title"] = title
                     self.ui(self.refresh_accounts)
-                _sp = bl.span(eps)
+                _sp = bl.span(eps_all)
                 if _sp:
-                    self.log(tr("《%s》：共 %d 集（%s）") % (title, len(eps), _sp))
+                    self.log(tr("《%s》：共 %d 集（%s）") % (title, len(eps_all), _sp))
                 else:
-                    self.log(tr("《%s》：共 %d 集") % (title, len(eps)))
-                if not eps:
+                    self.log(tr("《%s》：共 %d 集") % (title, len(eps_all)))
+                if not eps_all:
                     self.log(tr("这个视频里没有可下载的内容"))
                     continue
-                jobs, stat, base = self._bili_make_jobs(eps, title, ident)
+                eps, picked = self._bili_pick(it, eps_all)
+                if picked:
+                    self.log(tr("这条只勾了 %d 集，其余不下") % len(eps))
+                # 只勾了一集也还是合集，文件该留在合集自己的目录里
+                jobs, stat, base = self._bili_make_jobs(
+                    eps, title, ident, subdir=(len(eps_all) > 1))
                 if stat.get("paid"):
                     self.log(tr("有 %d 集是付费 / 充电专属，没下") % stat["paid"])
                 if stat.get("failed"):
@@ -2909,7 +3247,7 @@ class App:
                 self.log(tr("======== 全部结束：成功 %d，失败 %d ========") % (ok_sum, fail_sum))
                 self.ui(lambda: self.set_status(tr("全部完成"), GREEN))
 
-    def _bili_make_jobs(self, eps, title, ident):
+    def _bili_make_jobs(self, eps, title, ident, subdir=None):
         d = (self.dir_var.get() or "").strip() or self.download_dir
         from_ts = parse_date(self.from_var.get(), False)
         to_ts = parse_date(self.to_var.get(), True)
@@ -2919,8 +3257,9 @@ class App:
         except Exception:
             q = 192 if kind == "audio" else 720
         self._bili_q[kind] = q
+        multi = (len(eps) > 1) if subdir is None else bool(subdir)
         guess = os.path.join(d, "B站")
-        if len(eps) > 1:
+        if multi:
             guess = os.path.join(guess, clean(title or "B站", 40))
         jobs, stat, base = bl.build_jobs(
             eps, d, title, "bili:" + ident, mode=kind, quality=q,
@@ -2930,7 +3269,8 @@ class App:
             by_month=self.month_var.get(), log=self.log,
             stop=lambda: self.stop_flag,
             name_date=self.bili_namedate_var.get(),
-            name_id=self.bili_nameid_var.get())
+            name_id=self.bili_nameid_var.get(),
+            subdir=multi)
         self._cur_base = base
         return jobs, stat, base
 
@@ -3191,7 +3531,7 @@ class App:
 
     def _watch_clip(self):
         try:
-            self.root.after(1600, self._watch_clip)
+            self.root.after(1500, self._watch_clip)
         except Exception:
             return
         if self.busy or not self._is_foreground():
@@ -3203,6 +3543,9 @@ class App:
         except Exception:
             return
         if not s or s == self._clip_last or len(s) > 3000:
+            return
+        if self.source == "bili":
+            self._clip_take_bili(s)
             return
         if "douyin.com" not in s:
             return
@@ -3216,12 +3559,55 @@ class App:
         if not self.clip_bar.winfo_ismapped():
             self.clip_bar.pack(fill="x", pady=(0, 6), before=self.acc_box)
 
+    def _clip_take_bili(self, s):
+        """B 站：复制到链接就自己填进上面的框，点一下提示条才真的加进列表
+
+        只填不加是有意的：复制链接常常只是想存着，自动加进列表会越堆越多。
+        """
+        try:
+            got = bl.parse_inputs(s)
+        except Exception:
+            got = []
+        if not got:
+            return
+        it = got[0]
+        if it.get("short"):
+            u = it["short"]
+        elif it.get("bvid"):
+            u = "https://www.bilibili.com/video/%s/" % it["bvid"]
+        elif it.get("aid"):
+            u = "https://www.bilibili.com/video/av%s/" % it["aid"]
+        else:
+            return
+        self._clip_last = s
+        self._clip_url = u
+        tip = tr("剪贴板里有个 B 站链接，点这里直接加入")
+        cur = (self.url_var.get() or "").strip()
+        if not cur or cur == getattr(self, "_clip_auto", ""):
+            try:
+                self.url_var.set(u)
+                self._clip_auto = u
+                tip = tr("剪贴板里有个 B 站链接，已填到上面的框里 — 点这里直接加入")
+            except Exception:
+                pass
+        short = u if len(u) <= 58 else u[:55] + "…"
+        try:
+            self.clip_bar.configure(text="%s  %s" % (tip, short))
+            if not self.clip_bar.winfo_ismapped():
+                self.clip_bar.pack(fill="x", pady=(0, 6), before=self.acc_box)
+        except Exception:
+            pass
+
     def _use_clip(self):
         u = getattr(self, "_clip_url", "")
         if not u:
             return
         self.clip_bar.pack_forget()
         self.url_var.set(u)
+        self._clip_auto = ""
+        if self.source == "bili":
+            self.add_bili(u)
+            return
         self.add_account()
 
     def _search_thread(self, kw):
@@ -3289,6 +3675,9 @@ class App:
                     tail += " · " + tr("%d 集") % int(a["n"])
                 if a.get("kind"):
                     tail += " · " + a["kind"]
+                n_sel = self._bili_sel_count(a)
+                if n_sel is not None and n_sel < int(a.get("n") or 0):
+                    tail += " · " + tr("已选 %d") % n_sel
                 self.acc_list.insert("end", "  %d. %s%s　%s"
                                      % (i + 1, name, tail, a.get("ident") or "?"))
             self.acc_cnt.configure(text=tr("共 %d 个视频 / 合集") % len(self.bili_items))
