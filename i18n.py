@@ -507,7 +507,8 @@ EN = {
     "   · 抖音 · 视频 / 图文：走浏览器采集，要扫一次码登录；\n"
     "   · 喜马拉雅 · 播客音频：只读专辑自己的公开 RSS，不用浏览器、不用登录、不碰付费墙；\n"
     "     免费播客有 Feed，会员 / 付费专辑服务端直接返回空，本来就抓不到。\n"
-    "   · 音频原样存成 M4A（手机、电脑、剪辑软件都能直接放），不转码，不损失音质。\n\n"
+    "   · 音频原样存成 M4A（手机、电脑、剪辑软件都能直接放），不转码，不损失音质；\n"
+    "     要 MP3 就勾「转成 MP3」，那个组件是可选的，不装照样能下。\n\n"
     "① 添加要备份的账号（可以加很多个）\n"
     "   · 直接打 Douyin 号（如 91718726759）或昵称 → 点「添加」，程序自己去搜；\n"
     "     搜到多个同名账号会弹窗让你选，绝不替你猜。\n"
@@ -541,7 +542,9 @@ EN = {
         "     free podcasts have a feed; member and paid albums return nothing, so they are out "
         "of reach by design.\n"
         "   · Audio is saved as M4A untouched (phones, computers and editors all play it) — no "
-        "transcoding, no quality loss.\n\n"
+        "transcoding, no quality loss;\n"
+        "     tick Convert to MP3 if you want MP3 — that add-on is optional, downloading works "
+        "without it.\n\n"
         "① Add the accounts to archive (as many as you like)\n"
         "   · Type a Douyin ID (e.g. 91718726759) or a nickname → press \"Add\"; the app searches "
         "for it.\n"
@@ -974,3 +977,63 @@ _EN_245C = {
     "共 %d 条": "%d records"
 }
 EN.update(_EN_245C)
+
+_EN_250 = {
+    # ---------- 转成 MP3（可选组件） ----------
+    "转成 MP3": "Convert to MP3",
+    "下载完自动转": "Auto-convert",
+    "保留原文件": "Keep original",
+    "获取": "Get it",
+    "重新检测": "Recheck",
+    "组件已就绪（ffmpeg %s）": "Codec ready (ffmpeg %s)",
+    "组件已就绪": "Codec ready",
+    "组件未安装": "Codec not installed",
+    "开着": "on",
+    "关掉": "off",
+    "勾了「下载完自动转」，但转码组件还没装 —— 这次先存原文件":
+        "Auto-convert is ticked, but the codec is not installed — this one is saved as-is",
+    "下载完自动转成 MP3：%s": "Auto-convert to MP3: %s",
+    "转码码率改成 %dK": "MP3 bitrate set to %dK",
+    "转完会删掉原文件，只留 MP3": "The original file will be removed after conversion; only the MP3 stays",
+    "这个文件不在了：%s": "This file is gone: %s",
+    "这个格式不用转：%s": "No need to convert this format: %s",
+    "转码组件没装，这次先存原文件（点「转成 MP3」右边的「获取」看怎么装）":
+        "The codec is not installed, so this one is saved as-is (press Get it next to "
+        "Convert to MP3 to see how)",
+    "已排进转码队列：%s": "Queued for conversion: %s",
+    "这条已经在排队或者正在转：%s": "Already queued or converting: %s",
+    "转成 MP3：%s": "Converting to MP3: %s",
+    "✓ 转好了：%s（%s%s）": "✓ Converted: %s (%s%s)",
+    "，原文件已删": ", original removed",
+    "转码失败：%s（%s）": "Conversion failed: %s (%s)",
+    "先选一条": "Pick a row first",
+    "先在表格里选要转的那几条（按住 Ctrl 可以多选）。":
+        "Select the rows to convert in the table (hold Ctrl for several).",
+    "已排进转码队列 %d 条": "%d files queued for conversion",
+    "转成 MP3 · 组件": "Convert to MP3 · codec",
+    "转成 MP3 要多一个组件": "MP3 conversion needs one more component",
+    "主程序 12 MB，没带转码器。要用这个功能，另外下一个组件包就行 —— "
+    "不装也不影响其它任何功能。":
+        "The main program is 12 MB and carries no converter. For this one feature, download "
+        "the codec pack separately — skipping it changes nothing else.",
+    "① 点「打开下载页」，在 Releases 里下 %s":
+        "① Press Open download page and grab %s from the Releases",
+    "② 解压，把 ffmpeg.exe 放进软件旁边的 codec 文件夹":
+        "② Unzip it and put ffmpeg.exe into the codec folder next to the app",
+    "③ 回来点「重新检测」，再勾上上面的「下载完自动转」":
+        "③ Come back, press Recheck, then tick Auto-convert above",
+    "放好之后是这样：%s": "When it is in place: %s",
+    "已经找到 ffmpeg %s，可以转码了。": "Found ffmpeg %s — conversion works now.",
+    "已经找到 ffmpeg，可以转码了。": "Found ffmpeg — conversion works now.",
+    "现在还没找到 ffmpeg.exe。": "ffmpeg.exe is not there yet.",
+    "软件不会替你去下这个包，也不会把任何东西传出去 —— 只是把下载页打开。":
+        "The app never fetches that pack for you and never sends anything out — it only opens "
+        "the download page.",
+    "打开下载页": "Open download page",
+    "建好文件夹并打开": "Make the folder",
+    "已建好组件目录：%s": "Codec folder created: %s",
+    "建不了这个目录": "Cannot create that folder",
+    "重新检测转码组件：%s": "Codec recheck: %s",
+    "还是没有": "still missing",
+}
+EN.update(_EN_250)
