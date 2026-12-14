@@ -3181,7 +3181,9 @@ class App:
             _sh = root.winfo_screenheight()
         except Exception:
             _sh = 900
-        _h = max(520, min(950, _sh - 100))
+        # 2.8.0b：整屏内容收紧到约 970，窗口给到 1000 —— 1080 屏上底部的
+        # 「运行日志」不用最大化也能看见；更矮的屏仍旧照旧出滚动条。
+        _h = max(520, min(1010, _sh - 90))
         root.geometry("900x%d" % _h)
         root.minsize(800, 460)
         self._set_icon()
@@ -3305,10 +3307,10 @@ class App:
     def _card(self, parent, title):
         outer = tk.Frame(parent, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
         head = tk.Frame(outer, bg=PANEL)
-        head.pack(fill="x", padx=14, pady=(10, 4))
+        head.pack(fill="x", padx=14, pady=(8, 3))
         tk.Label(head, text=title, bg=PANEL, fg=CYAN, font=FONT_B).pack(side="left")
         body = tk.Frame(outer, bg=PANEL)
-        body.pack(fill="both", expand=True, padx=14, pady=(0, 12))
+        body.pack(fill="both", expand=True, padx=14, pady=(0, 10))
         return outer, body, head
 
     def _build_menu(self):
@@ -3568,7 +3570,7 @@ class App:
         # ---------- 顶栏：品牌名 + 语言/主题开关 ----------
         # 开关直接摆在标题栏上：不进菜单也能看见，看不懂中文菜单的人也能切
         top = tk.Frame(root, bg=BG)
-        top.pack(fill="x", padx=16, pady=(12, 0))
+        top.pack(fill="x", padx=16, pady=(9, 0))
         tk.Label(top, text="Heronry", bg=BG, fg=CYAN, font=FONT_T).pack(side="left")
         tk.Label(top, text=tr("抖音 · B站 · 喜马拉雅 下载器"), bg=BG, fg=FG,
                  font=FONT_T).pack(side="left", padx=(8, 0))
@@ -3585,7 +3587,7 @@ class App:
 
         # 第二行：功能条
         bar = tk.Frame(root, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
-        bar.pack(fill="x", padx=16, pady=(9, 9))
+        bar.pack(fill="x", padx=16, pady=(7, 7))
         # 措辞按内容源走：喜马拉雅要读 RSS、取音频，不能说「本地运行」
         if self.source == "xm":
             note = tr("联网读公开 RSS · 不上传任何内容")
@@ -3594,7 +3596,7 @@ class App:
         else:
             note = tr("本地运行 · 仅「检查更新」时联网一次")
         tk.Label(bar, text=note, bg=PANEL, fg=MUTED,
-                 font=FONT_S).pack(side="left", padx=12, pady=8)
+                 font=FONT_S).pack(side="left", padx=12, pady=6)
         self._btn(bar, tr("退出"), self.on_close, "ghost").pack(side="right", padx=(0, 8), pady=5)
         self._btn(bar, tr("关于"), self.open_about, "ghost").pack(side="right", padx=(0, 8), pady=5)
         self._btn(bar, tr("免责"), self.open_disclaimer, "ghost").pack(side="right", padx=(0, 6), pady=5)
@@ -3610,7 +3612,7 @@ class App:
             root, tr("① 添加要下载的视频 / 合集（可以加多个）") if _bili
             else (tr("① 添加要下载的专辑（可以加多个）") if _xm
                   else tr("① 添加要备份的账号（可以加多个）")))
-        card1.pack(fill="x", padx=16, pady=(4, 8))
+        card1.pack(fill="x", padx=16, pady=(3, 6))
         self.status_lbl = tk.Label(head1,
                                    text=(tr("● 公开 RSS · 不用登录") if _xm else
                                          (tr("● 公开接口 · 登录可选") if _bili
@@ -3621,7 +3623,7 @@ class App:
         # 内容源：两个按钮，当前那个是实心的 —— 单选圆点在深浅两套配色下
         # 看起来几乎一样，用户分不清现在在哪一边，换成实心按钮一目了然。
         srow = tk.Frame(body1, bg=PANEL)
-        srow.pack(fill="x", pady=(0, 8))
+        srow.pack(fill="x", pady=(0, 6))
         tk.Label(srow, text=tr("内容源"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         for val, txt in (("douyin", tr("抖音 · 视频 / 图文")),
                          ("bili", tr("B站 · 视频 / 音频")),
@@ -3662,23 +3664,23 @@ class App:
 
         if _xm:
             tk.Label(body1, text=tr("粘专辑链接，或直接打专辑 ID（如 79488738）"),
-                     bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 2))
+                     bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(3, 1))
             tk.Label(body1, text=tr("多个专辑可以用逗号或换行隔开，一次全加进来；"
                                    "只认免费播客，会员 / 付费专辑抓不到；"
                                    "只知道名字就点「搜名称」，双击列表里的专辑能打开网页核对"),
-                     bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 5))
+                     bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 4))
         elif _bili:
             tk.Label(body1, text=tr("粘链接 / BV 号（如 BV1GJ411x7h7）/ av 号 / b23.tv 短链；"
                                    "从网页复制会自动填上来"),
-                     bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 2))
+                     bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(3, 1))
             tk.Label(body1, text=tr("合集 / 多 P 默认整章全下，双击条目或点「选集」可只挑几集；"
                                    "付费 / 充电专属会跳过；贴收藏夹 / 稍后再看链接可以整夹导入"),
-                     bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 5))
+                     bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 4))
         else:
             tk.Label(body1, text=tr("粘主页链接 / 分享文案，或直接打 Douyin 号、昵称（如 91718726759）"),
-                     bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 2))
+                     bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(3, 1))
             tk.Label(body1, text=tr("多个账号可以用逗号或换行隔开，一次全加进来"),
-                     bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 5))
+                     bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 4))
 
         # 剪贴板里发现 Douyin 链接时，这里冒出一条可点的提示（不弹窗、不抢焦点）
         self.clip_bar = tk.Label(body1, text="", bg=PANEL2, fg=CYAN, font=FONT_S,
@@ -3694,7 +3696,7 @@ class App:
         # B 站多了「音质 / 画质」一行，列表矮一行刚好装得下整屏（950 时不用出滚动条）
         self.acc_list = tk.Listbox(lw, bg=PANEL2, fg=FG, selectbackground=CYAN,
                                    selectforeground=ON_ACCENT, font=FONT_S,
-                                   height=(3 if _bili else 4),
+                                   height=3,
                                    bd=0, highlightthickness=0, activestyle="none",
                                    selectmode="extended")
         absb = ttk.Scrollbar(lw, command=self.acc_list.yview, style="Dark.Vertical.TScrollbar")
@@ -3704,7 +3706,7 @@ class App:
         self.acc_list.bind("<Double-Button-1>", self._acc_dbl)
 
         row2 = tk.Frame(body1, bg=PANEL)
-        row2.pack(fill="x", pady=(8, 0))
+        row2.pack(fill="x", pady=(6, 0))
         self.btn_import = self._btn(row2, tr("从文本导入"),
                                     self.import_bili if _bili
                                     else (self.import_albums if _xm else self.import_list),
@@ -3721,7 +3723,7 @@ class App:
         self._btn(row2, tr("导出清单"), self.export_list, "ghost").pack(side="right", padx=(0, 10))
 
         row3 = tk.Frame(body1, bg=PANEL)
-        row3.pack(fill="x", pady=(8, 0))
+        row3.pack(fill="x", pady=(6, 0))
         if _xm:
             # 音频没有「视频/图文」之分，也没有点赞可抓，这一行换成格式说明
             tk.Label(row3, text=tr("格式：M4A，可选转 MP3"),
@@ -3760,7 +3762,7 @@ class App:
 
         # ---------- ② 下载 ----------
         card2, body2, head2 = self._card(root, tr("② 下载设置"))
-        card2.pack(fill="x", padx=16, pady=(0, 8))
+        card2.pack(fill="x", padx=16, pady=(0, 6))
         self.done_lbl = tk.Label(head2, text=tr("本地已记录 0 条"), bg=PANEL, fg=MUTED, font=FONT_S)
         self.done_lbl.pack(side="right")
         # 追更：只有点了才去问一次（平时一个请求都不发）。
@@ -3785,7 +3787,7 @@ class App:
                  font=FONT_S).pack(side="left", padx=6)
 
         r2 = tk.Frame(body2, bg=PANEL)
-        r2.pack(fill="x", pady=(8, 0))
+        r2.pack(fill="x", pady=(6, 0))
         self.type_var = tk.StringVar(value="all")
         self.bili_kind_var = tk.StringVar(value=self._bili_kind)
         self.bili_q_var = tk.StringVar(
@@ -3826,14 +3828,14 @@ class App:
             self._bili_quality_fill()
 
         r3 = tk.Frame(body2, bg=PANEL)
-        r3.pack(fill="x", pady=(8, 0))
+        r3.pack(fill="x", pady=(6, 0))
         tk.Label(r3, text=tr("保存到"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.dir_var = tk.StringVar(value=self.download_dir)
         self._entry(r3, self.dir_var).pack(side="left", fill="x", expand=True, padx=6, ipady=3)
         self._btn(r3, tr("更改"), self.pick_dir, "ghost").pack(side="left")
 
         r3b = tk.Frame(body2, bg=PANEL)
-        r3b.pack(fill="x", pady=(8, 0))
+        r3b.pack(fill="x", pady=(6, 0))
         tk.Label(r3b, text=tr("下载节奏"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
         self.pace_var = tk.StringVar(value="standard")
         for val, txt in (("slow", tr("保守（一个一个来）")), ("standard", tr("标准（推荐）")), ("fast", tr("快速"))):
@@ -3847,7 +3849,7 @@ class App:
         # 不替他默认开。右边那行同时兼作状态和进度：
         # 不转的时候说组件在哪儿，转的时候说转到几成、还要几分几秒。
         r3c = tk.Frame(body2, bg=PANEL)
-        r3c.pack(fill="x", pady=(8, 0))
+        r3c.pack(fill="x", pady=(6, 0))
         tk.Label(r3c, text=tr("下载格式"), bg=PANEL, fg=MUTED,
                  font=FONT_S).pack(side="left")
         self._fmt_drop(r3c).pack(side="left", padx=(6, 0))
@@ -3875,7 +3877,7 @@ class App:
         self._paint_codec()
 
         r4 = tk.Frame(body2, bg=PANEL)
-        r4.pack(fill="x", pady=(10, 0))
+        r4.pack(fill="x", pady=(8, 0))
         self.btn_go = self._btn(r4, (tr("全部下载") if (_xm or _bili)
                                      else tr("全部采集并下载")),
                                 self.start_batch, "go")
@@ -3897,7 +3899,7 @@ class App:
         # 这两件事跟内容源无关（本地任何文件都能用），所以单独一小卡。
         # 不往顶栏挤 —— 顶栏多一个按钮，最左边那个就会被压成一条缝（2.7.1 踩过一次）。
         card2b, body2b, head2b = self._card(root, tr("③ 本地文件 · 转码与播放"))
-        card2b.pack(fill="x", padx=16, pady=(0, 8))
+        card2b.pack(fill="x", padx=16, pady=(0, 6))
         self._btn(head2b, tr("打开播放器"), self.open_player, "ghost").pack(side="right")
         self._btn(head2b, tr("批量转码"), self.open_transcode, "ghost").pack(
             side="right", padx=(0, 6))
@@ -3909,13 +3911,13 @@ class App:
 
         # ---------- 日志 ----------
         card3, body3, head3 = self._card(root, tr("运行日志"))
-        card3.pack(fill="both", expand=True, padx=16, pady=(0, 10))
+        card3.pack(fill="both", expand=True, padx=16, pady=(0, 8))
         self._btn(head3, tr("打开下载目录"), self.open_dir, "ghost").pack(side="right")
 
         wrap = tk.Frame(body3, bg=PANEL2)
         wrap.pack(fill="both", expand=True)
         self.log_text = tk.Text(wrap, bg=PANEL2, fg=LOGFG, insertbackground=FG,
-                                relief="flat", bd=0, font=MONO, height=8, wrap="word",
+                                relief="flat", bd=0, font=MONO, height=6, wrap="word",
                                 state="disabled", padx=8, pady=6)
         sb = ttk.Scrollbar(wrap, command=self.log_text.yview, style="Dark.Vertical.TScrollbar")
         self.log_text.configure(yscrollcommand=sb.set)
@@ -7580,12 +7582,16 @@ def _selfcheck():
     except Exception as e:
         out.append("play 失败 %s: %s" % (type(e).__name__, e))
 
-    # ④ tkinter 能不能建根
+    # ④ tkinter 能不能建根（顺手记下这台机的屏幕与算出来的主窗高度：
+    #    打包版可能带 DPI 感知清单，和源码跑的量法不一样，写进自检才查得清）
     try:
         r = tk.Tk()
         r.withdraw()
+        _sw, _sh = r.winfo_screenwidth(), r.winfo_screenheight()
         r.destroy()
         out.append("tkinter ok")
+        out.append("屏幕 %dx%d → 主窗 900x%d（高度 = min(1010, 屏高-90)）"
+                   % (_sw, _sh, max(520, min(1010, _sh - 90))))
     except Exception as e:
         out.append("tkinter 失败 %s" % e)
 
