@@ -168,6 +168,8 @@ class Collector:
         self._stop = threading.Event()
         self._running = False
         self._n = 0
+        # 单条作品页：接口给的是 aweme_detail（一个对象，不是列表）
+        self.got_one = threading.Event()
 
     # ---------- 事件 ----------
     def install(self):
@@ -217,6 +219,11 @@ class Collector:
         try:
             data = json.loads(body)
         except Exception:
+            return
+        # 单条作品页走的是 /aweme/v1/web/aweme/detail/，回的是 aweme_detail。
+        # 这条只看一条，所以不按作者过滤：用户点名要的就是它。
+        if isinstance(data, dict) and data.get("aweme_detail"):
+            self._take_one(data["aweme_detail"])
             return
         lst = data.get("aweme_list") if isinstance(data, dict) else None
         if not lst:
@@ -283,6 +290,39 @@ class Collector:
             except Exception:
                 pass
             self.on_status(total=self._n, running=self._running)
+
+    def _take_one(self, det):
+        """收下这一条（want 不是 one 就不收，别让详情页的数据混进列表采集）"""
+        if self.want != "one":
+            return
+        try:
+            it = slim(det)
+        except Exception:
+            return
+        if not it.get("id") or it["id"] in self.ids:
+            return
+        self.ids.add(it["id"])
+        self.items[it["id"]] = it
+        self._n = len(self.items)
+        try:
+            self.on_items([it])
+        except Exception:
+            pass
+        self.on_status(total=self._n, running=self._running)
+        self.got_one.set()
+
+    def wait_one(self, timeout=30.0, log=None):
+        """等单条的数据到位；超时返回空（调用方如实说「没读到」）"""
+        say = log or self.log
+        say(tr("等这一条的数据…"))
+        t0 = time.time()
+        while time.time() - t0 < timeout:
+            if self.got_one.is_set():
+                break
+            if self._stop.is_set():
+                return []
+            time.sleep(0.4)
+        return list(self.items.values())
 
     # ---------- 滚动采集 ----------
     def current_secuid(self):
