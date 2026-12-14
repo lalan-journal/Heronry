@@ -16,8 +16,9 @@ Windows 桌面工具。顶部三个按钮切内容源：
   （带集数和 ID，标 ✓ 能下 / ✗ 会员），挑一个就加进来，不开浏览器也不弹验证码
 - **B站 · 视频 / 音频** —— 贴视频链接 / BV 号 / av 号 / b23.tv 短链，自动认出是
   单个、多 P 还是合集；只要声音就存 M4A（64K / 132K / 192K 三档），要画面就存
-  720P 整段 mp4（自带音轨）。文件名默认「日期_标题」，带不带日期 / 编号两个开关自己定。
-  合集默认整章全下，双击条目能只挑几集。不登录，不碰付费与充电专属
+  720P 整段 mp4（自带音轨），登录一次可下 1080P / 4K（画面声音两条流，下完自动合成）。
+  文件名默认「日期_标题」，带不带日期 / 编号两个开关自己定。合集默认整章全下，
+  双击条目能只挑几集；收藏夹、稍后再看链接可以整夹导入。不碰付费与充电专属
 
 下过的记着，重复跑不会重下。不自带任何账号，不带任何数据，不用注册。
 
@@ -37,8 +38,9 @@ Windows 桌面工具。顶部三个按钮切内容源：
 - 喜马拉雅：专辑里有几集就下几集，不分类别；也可以只挑一段日期，
   日志会先打出这本专辑的日期跨度（`2023-12-11 ~ 2026-08-09`），
   填了个没有更新的月份时，一眼就知道是空的而不是没生效
-- B站：一个视频、一个多 P 稿件、一整章合集都能加；音频三档、视频两档任选，
-  存的是平台自己的原始流（AAC / H.264），不二次编码
+- B站：一个视频、一个多 P 稿件、一整章合集都能加，收藏夹 / 稍后再看能整夹导入；
+  音频三档，视频按登录态分档（未登录 720P / 360P，登录后多出 1080P / 4K），
+  存的是平台自己的原始流（AAC / H.264 / HEVC），不二次编码
 - 合集 / 多 P 能挑集：双击条目（或选中点「选集」），每一集一个勾，
   单选、多选都行；默认整章全下，挑过的选择会存下来，下次打开还在
 - 输入框点右键就有「粘贴 / 复制 / 剪切 / 全选 / 清空」，不用记快捷键；
@@ -53,6 +55,13 @@ Windows 桌面工具。顶部三个按钮切内容源：
 - 转成 MP3（内置 ffmpeg）：`下载格式` 选 128K / 192K / 320K 就自动转，也能在
   下载历史里挑几条手动转；视频只取音轨。转码器压着放在 exe 里，第一次转时
   自动解出来，不用另外下组件
+- 写入封面与标签：每下完一条，标题 / 作者 / 专辑 / 集数 / 日期写进文件本身，
+  MP3 走 ID3v2.3、M4A 走 MP4 covr，能挂封面的挂封面。重封装，不重新编码，
+  一条几百毫秒；关掉就只给文件名
+- B站登录（可选）：借你自己的 Edge 独立窗口扫码，程序不碰密码，只从浏览器读
+  一次 cookie，用 Windows 自带的 DPAPI 加密存本机（换机器 / 换 Windows 账号都解不开）
+- 追更：B站 / 喜马拉雅卡片上点「查更新」，只报新增（列表上标 `· ↑ 3 条新`），
+  平时一个请求都不发。抖音源直说查不了（要滑主页，成本等同重下），不假装
 - 界面中英双语：标题栏右上角点「EN」一键切换，按钮、日志、关于、免责、
   使用说明一起变；账号昵称和磁盘目录名这些属于你的内容原样保留
 - 深色 / 浅色两套配色，也在标题栏右上角切，切完不用重启
@@ -75,6 +84,15 @@ Windows 桌面工具。顶部三个按钮切内容源：
 和取文件地址（`x/player/playurl`），不登录、不带 cookie、不模拟客户端。
 音频三档是 B 站自己就存好的三条 AAC 流（30216 / 30232 / 30280），挑一条直接下；
 720P 走它自己的 durl 通道，给的就是整段 mp4、自带音轨。两档都不需要 ffmpeg。
+
+登录之后高画质走的是另一条：`x/player/wbi/playurl` 给 DASH，画面（avc / hevc / av1）
+与声音（30280 / 30232 / 30216）各一条流，同档位里挑编码最兼容的那条，两条下完用
+内置的 ffmpeg 合成一个 mp4（`-c copy`，不重新编码，350 MB 一秒多）。
+实测这个接口不校验 wbi 签名；未登录时 DASH 里只有 480P / 360P，所以这条路只在
+登录后接，不登录就老实留在 720P —— 摆一个点不出东西的 4K 比不摆更糟。
+
+登录这件事不碰账号密码：开一个专用 Edge 配置目录让你自己扫码，程序只读一次
+cookie（`SESSDATA` 等 8 个键），用 DPAPI 加密存成 exe 旁边的 `B站登录.json`。
 取地址时优先挑 `upos` 官方镜像：B 站返回的主地址常指向 PCDN 边缘节点，
 实测只有 35 KB/s，换成 upos 后 4～8 MB/s。
 
@@ -89,9 +107,14 @@ Windows 桌面工具。顶部三个按钮切内容源：
 - **喜马拉雅源要联网**：连 `ximalaya.com` 读专辑的公开 RSS，连 `xmcdn.com`
   取音频文件本身。两处都只读，不带账号、不带标识、不上传任何内容
 - **B站源也要联网**：连 `api.bilibili.com` 读视频信息、连 `bilivideo.com`
-  取文件本身。两处都只读，不带账号、不带 cookie、不上传任何内容
+  取文件本身。两处都只读，不上传任何内容。默认不带账号；登录之后请求会带上
+  你自己的 cookie —— 那只是把你自己的观看权限借过来用，仍然只读，
+  也不会把 cookie 发到别的地方去
 - 三种情况都一样：唯一一次主动去 `api.github.com` 的请求是「检查更新」，
   请求头只带软件名和版本号
+- 「查更新」是另一回事：只有你按下时，才往 B站 / 喜马拉雅各发一次请求问
+  「内容有没有新集」，不点就一个都不发。抖音源不查（要连浏览器滑主页，
+  成本跟真下一遍差不多），界面上直说
 
 ## 跑它需要
 
@@ -164,6 +187,34 @@ ffmpeg 解出来、报版本、真转一条 MP3。发版前跑一遍，能提前
 这类打包漏模块的问题。
 
 ## 版本记录
+
+**2.7.0** · 2026-12-14
+
+- **写入封面与标签**：每下完一条，标题 / 作者 / 专辑 / 集数 / 日期写进文件本身，
+  MP3 用 ID3v2.3、M4A 用 MP4 covr，能挂封面的挂上（`-disposition:v:0 attached_pic`）。
+  走 `-c copy` 重封装，不重新编码，一条几百毫秒，体积只多出封面那几十 KB；
+  mp4 故意不塞封面（有的播放器会当成多出来的一条视频轨）。转成 MP3 之后
+  再把封面挂回去一次，否则 MP3 里只剩文字
+- **B站登录（可选）+ 1080P / 4K**：借用户自己的 Edge 独立配置窗口扫码，
+  程序不碰键盘、不填表单、不知道密码；只从调试接口读一次 cookie（8 个键），
+  用 Windows 自带的 DPAPI 加密存成 `B站登录.json`，换机器 / 换 Windows 账号都解不开。
+  登录后走 DASH 双流（画面 + 声音），下完用内置 ffmpeg 合流（`-c copy`，
+  5.29 MB / 0.16 秒）。实测 `x/player/wbi/playurl` 不校验 wbi 签名，
+  未登录时 DASH 只有 480P / 360P，所以高画质只在登录后接
+- **收藏夹 / 稍后再看整夹导入**：`favlist?fid=`、`medialist/detail/ml`、
+  `list/ml`、`watchlater` 四种链接都认；添加时只存清单，下载时才逐条取地址
+  （不然一次加几十条会把界面卡住半分钟）
+- **追更（查更新）**：B站 / 喜马拉雅卡片标题右边加了「查更新」，按下才联网，
+  只报新增（列表上标 `· ↑ 3 条新`）。水位记在 `追更.json`，只存时间戳与条数；
+  只往后推，列表顺序变了、旧集被删了都不会把进度倒回去。抖音源直说查不了
+- 画质档位跟着登录态长：未登录只摆 720P / 360P，登录后多出 1080P / 4K。
+  选过的档位写进 `settings.json`（`bq_audio` / `bq_video`）；退出登录只把「显示」
+  收回 720P，「想要 4K」这件事留着，重新登录自动跳回去
+- 实测：95 项引擎回归（标签 m4a / mp3 / mp4 三种容器、DPAPI 加解密与篡改、
+  追更水位只进不退、收藏夹四种链接、未登录拦 1080P、双流下载 + 合流 + 临时文件清理、
+  缺一段判失败）、86 项双语双主题界面回归（登录胶囊、查更新、标签开关、
+  档位随登录态增减、重建界面后状态不丢）；中英词条 654 串 / 732 条，缺 0；
+  公开版 49.5 MB，干净 PATH 下自解包并转码通过，`PATH 残留 _MEI：否`
 
 **2.6.0** · 2026-12-14
 
@@ -466,15 +517,30 @@ Three sources, switched by the buttons at the top of the window:
   nothing to reach in the first place
 - **Bilibili · video / audio** — paste a video link, a BV id, an av id or a
   b23.tv short link and it works out whether that is a single video, a
-  multi-part upload or a whole collection. Keep the sound only as M4A
-  (64K / 132K / 192K) or keep the picture as a single 720P mp4 with its
-  audio track. Collections download in full by default; double-click one in
-  the list to tick only the episodes you want. No sign-in, and paid or
-  membership-only items are skipped
+  multi-part upload or a whole collection. Favourites and Watch Later links
+  import as a whole list. Keep the sound only as M4A (64K / 132K / 192K) or
+  keep the picture: 720P / 360P as a single mp4 with its audio track, and
+  after an optional sign-in 1080P / 4K as DASH video + audio merged locally
+  with `-c copy`. Collections download in full by default; double-click one in
+  the list to tick only the episodes you want. Paid or membership-only items
+  are skipped
 - Right-click any input box for Paste / Copy / Cut / Select all / Clear.
   With the Bilibili source a link copied on the web fills the box by itself;
   click the hint bar to actually add it
 - Audio is saved exactly as served: M4A (AAC), no transcoding
+- **Tags and covers written into the file** — title, artist, album, track and
+  date go into the file itself (ID3v2.3 for MP3, MP4 `covr` for M4A), with the
+  cover art attached where the container allows it. Re-muxed with `-c copy`,
+  never re-encoded, a few hundred milliseconds per file
+- **Optional Bilibili sign-in** — a dedicated Edge profile opens, you scan the
+  code yourself, and the app reads one set of cookies through the debugging
+  protocol and encrypts them with Windows DPAPI (`B站登录.json`). No password
+  ever reaches the app; another machine or another Windows account cannot
+  decrypt that file
+- **Update check per item** — `Check for updates` on a Bilibili / Ximalaya card
+  asks whether that album or collection has anything new, marks it inline
+  (`· up 3 new`) and sends nothing unless you press it. The Douyin source says
+  plainly that it cannot check (that would mean scrolling the profile again)
 - **Download history** — one ledger for all three sources: every finished
   download is recorded with its source, title, album, path, size and page
   address. Filter by source / kind / time / keyword, or switch to *By album*
@@ -490,7 +556,9 @@ menu bar: every entry point is a visible button.
 
 **Network:** the Douyin source runs entirely offline. The Bilibili source goes
 online — it reads video info from `api.bilibili.com` and fetches the file from
-`bilivideo.com`, read-only, with no account, no cookie and nothing uploaded.
+`bilivideo.com`, read-only, with nothing uploaded. No account is used unless you
+sign in; once you do, the requests carry your own cookies, which only lends the
+app your own viewing permissions and is never sent anywhere else.
 The Ximalaya source does go online — it reads the album RSS from `ximalaya.com`
 and fetches the audio from `xmcdn.com`, both read-only, carrying no account and nothing of yours. In every
 case the only request to `api.github.com` is *Check for updates*, carrying the
