@@ -338,7 +338,8 @@ def _rm(p):
 
 
 # ---------- 转一个文件 ----------
-def transcode(src, dst, kbps=192, progress=None, stop=None, ffmpeg=""):
+def transcode(src, dst, kbps=192, progress=None, stop=None, ffmpeg="",
+              loudnorm=False):
     """把一个文件转成 MP3，返回落盘路径；失败抛 RuntimeError
 
     progress(ratio, 已转秒数, 总秒数) 每行日志回一次；stop 是 threading.Event，
@@ -366,12 +367,17 @@ def transcode(src, dst, kbps=192, progress=None, stop=None, ffmpeg=""):
     cmd = [ff, "-hide_banner", "-nostdin", "-y", "-stats",
            "-i", src,
            "-vn",                       # 视频文件只要声音
-           "-map", "0:a:0",             # 明确要第一条音轨：没有音轨就报错，别静默出空文件
-           "-c:a", "libmp3lame",
-           "-b:a", "%dk" % int(kbps),
-           "-id3v2_version", "3",
-           "-map_metadata", "0",        # 标题、作者这些标签一起带过去
-           "-f", "mp3", tmp]
+           "-map", "0:a:0"]             # 明确要第一条音轨：没有音轨就报错，别静默出空文件
+    if loudnorm:
+        # 单遍响度统一。-16 LUFS 是播客 / 车机「听得清又不炸」的常用目标；
+        # TP=-1.5 留一点峰值余量，LRA=11 别把一段安静的开场压得跟正文一样响。
+        # 两遍（先量再压）更准，但要整首跑两遍，对「批量转一堆播客」不值。
+        cmd += ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
+    cmd += ["-c:a", "libmp3lame",
+            "-b:a", "%dk" % int(kbps),
+            "-id3v2_version", "3",
+            "-map_metadata", "0",       # 标题、作者这些标签一起带过去
+            "-f", "mp3", tmp]
 
     proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                             universal_newlines=True, encoding="utf-8",
@@ -463,23 +469,27 @@ class Transcoder:
         self.tag = ""            # 由调用方挂上去（"auto" / "manual"），回调用得到
 
     # ---------- 提交 ----------
-    def submit(self, src, kbps=192, keep=True, ffmpeg="", tag="", out_dir=""):
+    def submit(self, src, kbps=192, keep=True, ffmpeg="", tag="", out_dir="",
+               loudnorm=False):
         """排一条；同一文件重复提交返回 False
 
         out_dir 空着 = 写在源文件旁边（下载完就地转）；
-        给了目录 = 那个目录里同名落盘（批量转窗用）
+        给了目录 = 那个目录里同名落盘（批量转窗用）；
+        loudnorm=True 顺手做响度统一（-16 LUFS，车机 / 手机听播客省得老调音量）
         """
         try:
             low = os.path.normcase(os.path.abspath(src))
         except Exception:
             return False
+        # 同一个文件、不同响度设置是两条活：不加这个后缀，第二次提交会被当成重复
+        sk = low + ("|ln" if loudnorm else "")
         with self._lock:
-            if low == self._busy or low in self._wait:
+            if sk == self._busy or sk in self._wait:
                 return False
-            self._wait.append(low)
+            self._wait.append(sk)
         self._ensure()
         self._q.put((src, int(kbps or 192), bool(keep), ffmpeg or "", tag or "",
-                     out_dir or ""))
+                     out_dir or "", bool(loudnorm)))
         return True
 
     def pending(self):
@@ -506,9 +516,9 @@ class Transcoder:
                 continue
             if task is None:
                 return
-            src, kbps, keep, ff, tag, out_dir = task
+            src, kbps, keep, ff, tag, out_dir, loudnorm = task
             try:
-                low = os.path.normcase(os.path.abspath(src))
+                low = os.path.normcase(os.path.abspath(src)) + ("|ln" if loudnorm else "")
             except Exception:
                 low = src
             with self._lock:
@@ -531,6 +541,7 @@ class Transcoder:
                 except Exception:
                     pass
                 transcode(src, dst, kbps, stop=self._stop, ffmpeg=ff,
+                          loudnorm=loudnorm,
                           progress=lambda r, cur, total, _s=src:
                           self.on_progress(_s, r, cur, total))
                 if not keep:
