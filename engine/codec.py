@@ -309,6 +309,19 @@ def mp3_path(src):
     return base + ".mp3"
 
 
+def mp3_path_in(folder, src):
+    """输出到指定目录里，沿用源文件名；重名同样加 (2)、(3)，绝不覆盖"""
+    base = os.path.splitext(os.path.basename(src))[0]
+    p = os.path.join(folder, base + ".mp3")
+    if not os.path.exists(p):
+        return p
+    for i in range(2, 1000):
+        q = os.path.join(folder, "%s(%d).mp3" % (base, i))
+        if not os.path.exists(q):
+            return q
+    return p
+
+
 def _hms(m):
     try:
         return int(m.group(1)) * 3600 + int(m.group(2)) * 60 + float(m.group(3))
@@ -450,8 +463,12 @@ class Transcoder:
         self.tag = ""            # 由调用方挂上去（"auto" / "manual"），回调用得到
 
     # ---------- 提交 ----------
-    def submit(self, src, kbps=192, keep=True, ffmpeg="", tag=""):
-        """排一条；同一文件重复提交返回 False"""
+    def submit(self, src, kbps=192, keep=True, ffmpeg="", tag="", out_dir=""):
+        """排一条；同一文件重复提交返回 False
+
+        out_dir 空着 = 写在源文件旁边（下载完就地转）；
+        给了目录 = 那个目录里同名落盘（批量转窗用）
+        """
         try:
             low = os.path.normcase(os.path.abspath(src))
         except Exception:
@@ -461,7 +478,8 @@ class Transcoder:
                 return False
             self._wait.append(low)
         self._ensure()
-        self._q.put((src, int(kbps or 192), bool(keep), ffmpeg or "", tag or ""))
+        self._q.put((src, int(kbps or 192), bool(keep), ffmpeg or "", tag or "",
+                     out_dir or ""))
         return True
 
     def pending(self):
@@ -488,7 +506,7 @@ class Transcoder:
                 continue
             if task is None:
                 return
-            src, kbps, keep, ff, tag = task
+            src, kbps, keep, ff, tag, out_dir = task
             try:
                 low = os.path.normcase(os.path.abspath(src))
             except Exception:
@@ -507,7 +525,7 @@ class Transcoder:
                     ff = ensure(progress=self.on_prep, stop=self._stop)
                     if not ff:
                         raise RuntimeError("转码组件没能就位")
-                dst = mp3_path(src)
+                dst = (mp3_path_in(out_dir, src) if out_dir else mp3_path(src))
                 try:
                     self.on_start(src, dst)
                 except Exception:
