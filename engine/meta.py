@@ -16,7 +16,7 @@ import os
 import threading
 import time
 
-from engine.store import app_dir
+from engine.store import data_dir
 
 MAX_DESC = 160          # 文案截断，够检索了，不必存整段长文
 FLUSH_EVERY = 25        # 每 25 条落一次盘，避免下载时反复全量写文件
@@ -32,7 +32,7 @@ def _ymd(ts):
 
 class Meta:
     def __init__(self):
-        self.path = os.path.join(app_dir(), "作品索引.json")
+        self.path = os.path.join(data_dir(), "作品索引.json")
         # 用 RLock：add() 持锁时会顺带调 save()，普通 Lock 会自己把自己锁死
         self._lock = threading.RLock()
         self.data = {"version": 1, "items": {}}
