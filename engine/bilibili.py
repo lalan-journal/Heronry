@@ -10,8 +10,16 @@
   · b23.tv 短链                 200 跳到 /video/BVxxx/
   · ugc_season                  合集的分章、每集 cid 与发布日全在 view 里
 
+登录是可选的（2.7.0 起）：
+  · 不登录：720P 走 durl，给的是整段 mp4、自带音轨，单文件不用合并（与以前一样）
+  · 登录后：1080P / 1080P+ / 4K 走 DASH —— 画面和声音是两条流，各自下完再用
+    内置的 ffmpeg 合流（-c copy，不重新编码，350 MB 的片子一两秒）
+  · x/player/wbi/playurl 实测不校验 WBI 签名（2026-12-14 复验，未登录也返 code 0），
+    所以这里不带签名参数，省掉一套容易过期的算法
+  · 登录凭据不经过本程序：在 Edge 里扫码登录，程序只把浏览器里已有的 cookie
+    读出来，DPAPI 加密存本机（见 engine/bsession.py），不外传、不上报
+
 明确不碰（都是实测撞过墙的，硬做只会时好时坏）：
-  · 1080P 及以上：未登录拿不到；登录后是视频轨 / 音频轨分离，还要 ffmpeg 合并
   · UP 主主页整号：x/space/wbi/arc/search 的 WBI 签名算对了，仍返 -352 风控
   · 番剧 / 影视：另一套 pgc 接口，地区限制 + 大会员
   · 直播
@@ -34,6 +42,34 @@ API = "https://api.bilibili.com"
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/136.0.0.0 Safari/537.36")
 REF = "https://www.bilibili.com"
+
+# 登录后的 cookie（SESSDATA / bili_jct / DedeUserID …）。空 dict = 未登录。
+# 由 bsession 在启动时从本地加密文件读进来，界面「退出登录」时清空。
+COOKIES = {}
+
+
+def set_cookies(d):
+    """装上一份登录凭据（来自用户自己的浏览器）"""
+    global COOKIES
+    COOKIES = {str(k): str(v) for k, v in (d or {}).items() if k and v}
+
+
+def clear_cookies():
+    global COOKIES
+    COOKIES = {}
+
+
+def has_cookie():
+    return bool(COOKIES.get("SESSDATA"))
+
+
+def _cookie_header():
+    if not COOKIES:
+        return ""
+    # 只带 B 站自己的那几个，别把浏览器里别的站点 cookie 捎带出去
+    keep = ("SESSDATA", "bili_jct", "DedeUserID", "DedeUserID__ckMd5", "sid",
+            "buvid3", "buvid4", "b_nut", "buvid_fp", "_uuid")
+    return "; ".join("%s=%s" % (k, COOKIES[k]) for k in keep if COOKIES.get(k))
 
 # 音频档位：B 站自己的三条流，不用转码
 AUDIO_KBPS = {64: 30216, 132: 30232, 192: 30280}
@@ -103,24 +139,32 @@ def page_of(text):
         return 0
 
 
-def _req(url, timeout=20):
-    r = urllib.request.Request(url, headers={
+def _req(url, timeout=20, cookie=True):
+    h = {
         "User-Agent": UA,
         "Referer": REF,
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "zh-CN,zh;q=0.9",
-    })
+    }
+    ck = _cookie_header() if cookie else ""
+    if ck:
+        h["Cookie"] = ck
+    r = urllib.request.Request(url, headers=h)
     with urllib.request.urlopen(r, timeout=timeout) as resp:
         return resp.read()
 
 
-def _api(path, params, timeout=20):
-    """调一次 JSON 接口，code 不为 0 一律抛中文错误"""
+def _api(path, params, timeout=20, allow=(), cookie=True):
+    """调一次 JSON 接口，code 不为 0 一律抛中文错误
+
+    allow 里的 code 当成「有数据但状态非零」放行 —— nav 未登录返 -101，
+    可 wbi_img 与登录状态都在里面，不放过就等于什么都拿不到。
+    """
     url = API + path
     if params:
         url += ("&" if "?" in url else "?") + urllib.parse.urlencode(params)
     try:
-        raw = _req(url, timeout)
+        raw = _req(url, timeout, cookie=cookie)
     except urllib.error.HTTPError as e:
         raise RuntimeError("请求被拒：HTTP %d" % e.code)
     except urllib.error.URLError as e:
@@ -130,7 +174,7 @@ def _api(path, params, timeout=20):
     except Exception:
         raise RuntimeError("接口返回的不是 JSON（可能被风控拦了）")
     code = d.get("code")
-    if code == 0:
+    if code == 0 or code in allow:
         return d.get("data") or {}
     raise RuntimeError(_code_msg(code, d.get("message")))
 
@@ -148,6 +192,8 @@ def _code_msg(code, msg):
         return "付费或充电专属内容，不下载"
     if code == -10403:
         return "地区限制，这个视频在本机所在的网络看不了"
+    if code == -101:
+        return "这个要登录才能读（先点右上角「登录 B站」）"
     return "B 站返回错误 %s（%s）" % (code, msg or "")
 
 
@@ -172,6 +218,24 @@ def view(bvid="", aid="", timeout=20):
     """取一次视频信息（含 pages / ugc_season / rights）"""
     p = {"bvid": bvid} if bvid else {"aid": str(aid)}
     return _api("/x/web-interface/view", p, timeout)
+
+
+def nav(timeout=15):
+    """当前登录状态：{"isLogin":bool,"uname":…,"mid":…,"vip":bool}
+
+    未登录时接口返 code -101，但 wbi_img 之类的数据仍在里面，所以放行 -101。
+    """
+    d = _api("/x/web-interface/nav", {}, timeout, allow=(-101,))
+    vip = d.get("vip") or {}
+    try:
+        vip_on = int(d.get("vipStatus") or vip.get("status") or 0) == 1
+    except Exception:
+        vip_on = False
+    return {"isLogin": bool(d.get("isLogin")),
+            "uname": (d.get("uname") or "").strip(),
+            "mid": str(d.get("mid") or ""),
+            "vip": vip_on,
+            "face": (d.get("face") or "").strip()}
 
 
 def expand(v):
@@ -206,9 +270,14 @@ def expand(v):
                 "title": (ep.get("title") or "").strip(),
                 "ct": int(arc.get("pubdate") or pub or 0),
                 "no": no,
+                "cover": (arc.get("pic") or v.get("pic") or "").strip(),
+                "artist": ((arc.get("owner") or {}).get("name")
+                           or (v.get("owner") or {}).get("name") or "").strip(),
             })
         return out, (season.get("title") or v.get("title") or vid).strip()
 
+    pic = (v.get("pic") or "").strip()
+    who = ((v.get("owner") or {}).get("name") or "").strip()
     pages = v.get("pages") or []
     if len(pages) <= 1:
         return [{
@@ -217,6 +286,8 @@ def expand(v):
             "title": (v.get("title") or "").strip(),
             "ct": pub,
             "no": 1,
+            "cover": pic,
+            "artist": who,
         }], (v.get("title") or vid).strip()
 
     for p in pages:
@@ -226,6 +297,8 @@ def expand(v):
             "title": (p.get("part") or ("P%s" % p.get("page"))).strip(),
             "ct": pub,
             "no": int(p.get("page") or 0),
+            "cover": pic,
+            "artist": who,
         })
     return out, (v.get("title") or vid).strip()
 
@@ -356,7 +429,12 @@ def media(bvid, cid, mode="audio", quality=132, timeout=25):
                 "ext": "m4a", "kbps": kbps,
                 "size": int(bw * dur / 8) if (bw and dur) else 0}
 
-    qn = VIDEO_QN.get(int(quality or 720), 64)
+    qv = int(quality or 720)
+    if qv > 720:
+        # 1080P 以上没有「整段带音轨」这条路，只能画面声音分开下再合
+        return _dash_video(bvid, cid, qv, timeout)
+
+    qn = VIDEO_QN.get(qv, 64)
     d = _api("/x/player/playurl",
              {"bvid": bvid, "cid": cid, "qn": qn, "fnval": 1}, timeout)
     durl = d.get("durl") or []
@@ -376,8 +454,185 @@ def media(bvid, cid, mode="audio", quality=132, timeout=25):
 
 
 def qh_name(q):
-    return {112: "1080P+", 80: "1080P", 74: "720P60", 64: "720P",
+    return {127: "8K", 126: "杜比视界", 125: "HDR", 120: "4K", 116: "1080P60",
+            112: "1080P+", 80: "1080P", 74: "720P60", 64: "720P",
             32: "480P", 16: "360P"}.get(int(q or 0), "%sP" % q if q else "?")
+
+
+# 想给到的档位 → 依次退让的 qn。拿不到就退到「实际有的最高」并在日志里说清
+DASH_QN = {2160: [120, 116, 112, 80, 64],
+           1440: [116, 120, 112, 80, 64],
+           1080: [80, 112, 74, 64]}
+_AUDIO_ORDER = (30280, 30232, 30216)      # 192K / 132K / 64K
+
+
+def _pick_by_id(items, want, key="id"):
+    """在同一个 qn 的几条里挑编码最兼容的那条：avc(7) > hevc(12) > av1(13)"""
+    rank = {7: 0, 12: 1, 13: 2}
+    same = [x for x in items if int(x.get(key) or 0) == want]
+    if not same:
+        return None
+    return sorted(same, key=lambda x: rank.get(int(x.get("codecid") or 0), 3))[0]
+
+
+def _dash_video(bvid, cid, quality, timeout=25):
+    """1080P 及以上：DASH 两条流，返回给下载器合流用
+
+    实测（2026-12-13 / 12-14）：未登录时 dash.video 里只有 480P 与 360P，
+    accept_quality 却列着 1080P —— 列着好看而已，真去取没有。
+    登录后才有 64 / 80 / 112；4K（120）与 HDR 要大会员。
+    """
+    if not has_cookie():
+        # 未登录时 dash 里只有 480P / 360P —— 那还不如 durl 的 720P 整段 mp4，
+        # 所以这条路直接不接，让上层留在 720P，别拿个更差的画质骗人
+        raise RuntimeError("1080P 及以上要先登录（点右上角「登录 B站」，不登录最高 720P）")
+    d = _api("/x/player/wbi/playurl",
+             {"bvid": bvid, "cid": cid, "qn": 127, "fnval": 4048, "fourk": 1},
+             timeout)
+    dash = d.get("dash") or {}
+    vids = [v for v in (dash.get("video") or []) if int(v.get("id") or 0)]
+    if not vids:
+        raise RuntimeError("这个视频没有可下的视频流")
+    avail = sorted({int(v.get("id") or 0) for v in vids}, reverse=True)
+    want = DASH_QN.get(int(quality or 1080), DASH_QN[1080])
+    got = 0
+    for q in want:
+        if q in avail:
+            got = q
+            break
+    if not got:
+        got = max(avail)
+    v = _pick_by_id(vids, got) or vids[0]
+
+    auds = [a for a in (dash.get("audio") or []) if int(a.get("id") or 0)]
+    if not auds:
+        raise RuntimeError("这个视频没有可下的音频流")
+    aid_map = {int(a.get("id") or 0): a for a in auds}
+    a = None
+    for q in _AUDIO_ORDER:
+        if q in aid_map:
+            a = aid_map[q]
+            break
+    a = a or auds[0]
+
+    dur = int(dash.get("duration") or 0) or int(d.get("timelength") or 0) // 1000
+
+    def urls_of(x):
+        return _all_urls(x.get("baseUrl") or x.get("base_url") or "",
+                         x.get("backupUrl") or x.get("backup_url") or [])
+
+    vu, au = urls_of(v), urls_of(a)
+    if not vu or not au:
+        raise RuntimeError("这个视频没给可下的地址")
+    vsz = int(int(v.get("bandwidth") or 0) * dur / 8) if dur else 0
+    asz = int(int(a.get("bandwidth") or 0) * dur / 8) if dur else 0
+    note = ""
+    if got != want[0]:
+        note = ("这条最高只到 %s（%s 要登录或大会员），按 %s 存"
+                % (qh_name(got), qh_name(want[0]), qh_name(got)))
+    return {"url": vu[0], "urls": vu, "ext": "mp4", "qh": got,
+            "size": vsz + asz, "note": note,
+            "parts": [{"kind": "video", "urls": vu, "size": vsz,
+                       "qh": got, "codecid": int(v.get("codecid") or 0)},
+                      {"kind": "audio", "urls": au, "size": asz,
+                       "kbps": {v2: k for k, v2 in AUDIO_KBPS.items()}.get(
+                           int(a.get("id") or 0), 0)}]}
+
+
+# ---------- 收藏夹 / 稍后再看 ----------
+FAV_RE = re.compile(r"(?:space\.bilibili\.com/\d+/favlist\?[^\s#]*?\bfid=(\d+))"
+                    r"|(?:/medialist/detail/ml(\d+))"
+                    r"|(?:/list/ml(\d+))", re.I)
+LATER_RE = re.compile(r"bilibili\.com/(?:list/)?watchlater", re.I)
+
+
+def parse_list(text):
+    """认收藏夹 / 稍后再看链接 → {"fav": id} / {"later": True} / None
+
+    认这几种：
+      https://space.bilibili.com/123456/favlist?fid=789012&ftype=create
+      https://www.bilibili.com/medialist/detail/ml789012
+      https://www.bilibili.com/list/watchlater?bvid=BVxxx
+      https://www.bilibili.com/watchlater/
+    """
+    s = str(text or "")
+    if LATER_RE.search(s):
+        return {"later": True}
+    m = FAV_RE.search(s)
+    if m:
+        mid = m.group(1) or m.group(2) or m.group(3)
+        if mid:
+            return {"fav": mid}
+    return None
+
+
+def fav_list(media_id, max_pages=30, timeout=20):
+    """读一个收藏夹里的全部视频，返回 (标题, [{"bvid","title","ct"}])
+
+    要登录：收藏夹属于账号，未登录接口给 -101。
+    """
+    if not has_cookie():
+        raise RuntimeError("读收藏夹要先登录（点右上角「登录 B站」）")
+    out, title = [], ""
+    for pn in range(1, int(max_pages) + 1):
+        d = _api("/x/v3/fav/resource/list",
+                 {"media_id": str(media_id), "pn": pn, "ps": 20,
+                  "platform": "web", "order": "mtime", "type": 0, "tid": 0},
+                 timeout)
+        if pn == 1:
+            title = (d.get("info") or {}).get("title") or ""
+        medias = d.get("medias") or []
+        if not medias:
+            break
+        for m in medias:
+            if int(m.get("type") or 2) != 2:      # 2 = 视频；音频 / 合集条目跳过
+                continue
+            bv = (m.get("bvid") or "").strip()
+            if not bv:
+                continue
+            out.append({"bvid": bv,
+                        "title": (m.get("title") or "").strip(),
+                        "ct": int(m.get("pubtime") or 0)})
+        if not d.get("has_more"):
+            break
+    return title, out
+
+
+def watchlater(max_pages=10, timeout=20):
+    """读稍后再看，返回 [{"bvid","title","ct","cid"}]；要登录"""
+    if not has_cookie():
+        raise RuntimeError("读稍后再看要先登录（点右上角「登录 B站」）")
+    out, seen = [], set()
+    for pn in range(1, int(max_pages) + 1):
+        d = _api("/x/v2/history/toview", {"pn": pn, "ps": 40}, timeout)
+        lst = d.get("list") or []
+        for m in lst:
+            bv = (m.get("bvid") or "").strip()
+            if not bv or bv in seen:
+                continue
+            seen.add(bv)
+            out.append({"bvid": bv,
+                        "title": (m.get("title") or "").strip(),
+                        "ct": int(m.get("pubdate") or 0),
+                        "cid": int(m.get("cid") or 0)})
+        if not lst:
+            break
+    return out
+
+
+def latest(ident, since=0, timeout=20):
+    """某条 B 站内容最近一次更新的时间（毫秒）、总集数、比 since 新的有几条
+
+    给「查更新」用：since 是上次记下的时间戳，传 0 就是第一次见。
+    """
+    v = view(bvid=ident) if str(ident).startswith("BV") else view(aid=ident[2:])
+    eps, title = expand(v)
+    cts = [_ms(e.get("ct")) for e in eps]
+    cts = [c for c in cts if c]
+    since = int(since or 0)
+    return {"title": title, "count": len(eps),
+            "last": max(cts) if cts else 0,
+            "new": sum(1 for c in cts if since and c > since) if since else 0}
 
 
 # ===================== 组装下载任务 =====================
@@ -490,7 +745,8 @@ def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
             say("  ✗ %s：%s" % ((e.get("title") or "")[:30], msg))
             continue
         url = m.get("url") or ""
-        if not url:
+        parts = m.get("parts") or []
+        if not url and not parts:
             stat["no_url"] += 1
             continue
         if m.get("note"):
@@ -518,12 +774,15 @@ def build_jobs(entries, download_root, title, uid, mode="audio", quality=132,
         # 下之前让下载器各探一小段挑最快的（见 downloader.probe_best）
         jobs.append(Job(url, os.path.join(folder, fname), tid,
                         e.get("title") or head, uid=uid,
-                        urls=m.get("urls") or [url],
+                        urls=m.get("urls") or ([url] if url else []),
                         src="bili",
                         album=(clean(title or "", 40) if multi else ""),
                         page=("https://www.bilibili.com/video/%s/%s"
                               % (bvid, ("?p=%d" % int(e.get("no") or 1))
-                                 if int(e.get("no") or 1) > 1 else ""))))
+                                 if int(e.get("no") or 1) > 1 else "")),
+                        cover=e.get("cover") or "",
+                        artist=e.get("artist") or "",
+                        parts=parts))
         if m.get("size"):
             say("  · %s，约 %.1f MB" % (ext.upper(), m["size"] / 1048576.0))
         kept += 1
