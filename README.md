@@ -161,7 +161,7 @@ python -m PyInstaller --clean --noconfirm Heronry.spec
 ## 转成 MP3（内置 ffmpeg）
 
 `ffmpeg.exe` 一个文件就 100 MB。原样摊进安装包，exe 会变成 113 MB；压着放只有
-37 MB，exe 也就 49.5 MB。所以它是 deflate 压着放在 exe 最后的，第一次真转的时候
+37 MB，exe 也就 49.6 MB。所以它是 deflate 压着放在 exe 最后的，第一次真转的时候
 才解到 `codec\ffmpeg.exe` —— 只解一次，之后离线也能转。
 
 不塞进 PyInstaller 的归档是有原因的：onefile 每次启动都要把归档整个解到临时目录，
@@ -171,7 +171,7 @@ python -m PyInstaller --clean --noconfirm Heronry.spec
 
 | 文件 | 大小 | 作用 |
 | --- | --- | --- |
-| `Heronry-2.6.0.exe` | 49.5 MB | 采集、下载、记账、转码，全都在这里 |
+| `Heronry-2.8.0.exe` | 49.6 MB | 采集、下载、记账、转码、播放，全都在这里 |
 | （自动解出的）`codec\ffmpeg.exe` | 100.5 MB | 第一次转码时解出来，不用你下 |
 
 用法是 ② 区那一行「下载格式」：
