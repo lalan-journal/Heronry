@@ -1990,8 +1990,10 @@ class TranscodeWindow(tk.Toplevel):
                            command=self._on_kbps, bg=PANEL, fg=FG, selectcolor=PANEL2,
                            activebackground=PANEL, activeforeground=CYAN, font=FONT_S,
                            bd=0, highlightthickness=0).pack(side="left", padx=(6, 0))
-        self.hint = tk.Label(r2, text="", bg=PANEL, fg=DIM, font=FONT_S)
-        self.hint.pack(side="left", padx=10)
+        # 说明单独一行：跟单选挤一排时右边会被窗口边缘切掉
+        self.hint = tk.Label(body, text="", bg=PANEL, fg=DIM, font=FONT_S,
+                             anchor="w", justify="left", wraplength=560)
+        self.hint.pack(fill="x", pady=(4, 0))
 
         r3 = tk.Frame(body, bg=PANEL)
         r3.pack(fill="x", pady=(8, 0))
@@ -2003,8 +2005,8 @@ class TranscodeWindow(tk.Toplevel):
                            activebackground=PANEL, activeforeground=CYAN, font=FONT_S,
                            bd=0, highlightthickness=0).pack(side="left", padx=(6, 0))
         self.app._btn(r3, tr("选择…"), self.pick_out, "ghost").pack(side="right")
-        self.out_lbl = tk.Label(r3, text="", bg=PANEL, fg=DIM, font=FONT_S, anchor="e")
-        self.out_lbl.pack(side="right", padx=8)
+        self.out_lbl = tk.Label(body, text="", bg=PANEL, fg=DIM, font=FONT_S, anchor="w")
+        self.out_lbl.pack(fill="x", pady=(2, 0))
 
         r4 = tk.Frame(body, bg=PANEL)
         r4.pack(fill="x", pady=(12, 0))
@@ -2143,10 +2145,16 @@ class TranscodeWindow(tk.Toplevel):
     def _on_out(self):
         self._paint_out()
 
+    @staticmethod
+    def _short(p, n=56):
+        """长路径掐头：用户认的是最后那两级文件夹名"""
+        p = str(p or "")
+        return p if len(p) <= n else "…" + p[-(n - 1):]
+
     def _paint_out(self):
         try:
             if self.out_var.get() == "pick":
-                self.out_lbl.configure(text=self.out_dir or tr("还没选"))
+                self.out_lbl.configure(text=self._short(self.out_dir) or tr("还没选"))
             else:
                 self.out_lbl.configure(text=tr("跟源文件放一起"))
         except Exception:
@@ -2345,10 +2353,12 @@ class PlayerWindow(tk.Toplevel):
         vol = tk.Frame(body, bg=PANEL)
         vol.pack(fill="x", pady=(10, 0))
         tk.Label(vol, text=tr("音量"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        # 音量滑杆：trough 用 BTN（比 PANEL2 亮一档），否则深色下整条看不见
         self.vol = tk.Scale(vol, from_=0, to=100, orient="horizontal", showvalue=0,
-                            length=150, bg=PANEL, fg=FG, troughcolor=PANEL2,
-                            activebackground=CYAN, highlightthickness=0, bd=0,
-                            sliderrelief="flat", sliderlength=14, width=8,
+                            length=150, bg=PANEL, fg=FG, troughcolor=BTN,
+                            activebackground=CYAN, highlightthickness=1,
+                            highlightbackground=LINE, bd=0,
+                            sliderrelief="raised", sliderlength=16, width=10,
                             command=self._on_vol)
         self.vol.set(80)
         self.vol.pack(side="left", padx=8)
