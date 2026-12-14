@@ -25,7 +25,7 @@ import re
 import threading
 import time
 
-from engine.store import app_dir
+from engine.store import data_dir
 
 MAX_ITEMS = 20000        # 上限；再多就把最旧的裁掉
 FLUSH_EVERY = 25
@@ -68,7 +68,7 @@ def _ymd_key(ts):
 
 class History:
     def __init__(self):
-        self.path = os.path.join(app_dir(), "下载历史.json")
+        self.path = os.path.join(data_dir(), "下载历史.json")
         # RLock：add() 里持锁时会顺带调 save()，普通 Lock 会自己锁死自己
         self._lock = threading.RLock()
         self.data = {"version": 1, "items": {}}
