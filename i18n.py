@@ -1082,3 +1082,133 @@ _EN_260 = {
         "Unpacking only reads this app's own exe: no network, no download, nothing sent out.",
 }
 EN.update(_EN_260)
+_EN_270 = {
+    # ---------- 查更新 ----------
+    "查更新": "Check for new",
+    "正在跑别的任务，等这一轮停下再查": "Something else is running; try again when it stops",
+    "列表里还没有内容，先添加几个。": "The list is empty. Add something first.",
+    "抖音这个源要看有没有新的，得连着浏览器把主页滑一遍，\n"
+    "成本跟真下一遍差不多，所以这里不猜。\n\n"
+    "直接点「全部采集并下载」就行：已下过的会跳过，只下新的。\n"
+    "喜马拉雅和 B 站可以直接查。":
+        "For Douyin, knowing whether there is anything new means scrolling the profile "
+        "in a browser, which costs about as much as downloading it again, so this one "
+        "does not guess.\n\nJust press Collect and download: files already saved are "
+        "skipped and only new ones come down.\nXimalaya and Bilibili can be checked directly.",
+    "======== 查到 %d 条新的，点「全部下载」只下这些 ========":
+        "======== %d new item(s) found; press Download all to fetch only these ========",
+    "======== 第一次查，进度已经记下了；以后只报新增 ========":
+        "======== First check done, progress recorded; from now on only new items are reported ========",
+    "======== 都看过了，没有新的 ========":
+        "======== All checked, nothing new ========",
+    "《%s》：有 %d 条新的（上次记到 %s）": "%s: %d new (last seen %s)",
+    "《%s》：没有更新": "%s: no updates",
+    "《%s》：%d 集，第一次记下进度（%s）":
+        "%s: %d episode(s), first time recorded (%s)",
+    "查不到《%s》：%s": "Cannot read %s: %s",
+    "查更新出错：%s": "Check failed: %s",
+    "↑ %d 条新": "↑ %d new",
+
+    # ---------- B 站登录 ----------
+    "登录 B站": "Sign in to Bilibili",
+    "已登录：%s": "Signed in: %s",
+    "（大会员）": " (Premium)",
+    "退出 B 站登录": "Sign out of Bilibili",
+    "忘掉本机存的 B 站登录凭据？\n\n"
+    "凭据只是本机的一个加密文件，删掉之后 1080P / 4K、收藏夹就又不能用了；"
+    "已经下好的文件一个都不受影响。":
+        "Forget the Bilibili credentials stored on this machine?\n\nThey are just one "
+        "encrypted file. Deleting it means 1080P / 4K and favourites stop working "
+        "again; files already downloaded are not affected.",
+    "已退出 B 站登录，本机凭据已删除":
+        "Signed out of Bilibili; the local credentials are deleted",
+    "在打开的浏览器窗口里扫码登录": "Scan the QR code in the browser window",
+    "· 用的是你自己的 Edge，独立配置目录，跟你平时用的浏览器互不影响":
+        "· Uses your own Edge in a separate profile, so your everyday browser is untouched",
+    "· 程序不碰账号密码、不填表单，只在你登录成功后读一次 cookie":
+        "· This app never touches your password or fills any form; it reads the cookies "
+        "once, after you have signed in yourself",
+    "· 读到的凭据用 Windows 自带的 DPAPI 加密，存在本机的「B站登录.json」":
+        "· The credentials are encrypted with the built-in Windows DPAPI and stored in "
+        "B站登录.json next to the app",
+    "· 换个 Windows 账号或者拷到别的电脑上都解不开；不上传、不联网":
+        "· Another Windows account or another PC cannot decrypt it; nothing is uploaded",
+    "· 登录之后能下 1080P / 4K，也能整夹导入收藏夹和稍后再看":
+        "· Signing in unlocks 1080P / 4K and lets you import whole favourites and Watch Later",
+    "正在打开登录窗口…": "Opening the sign-in window…",
+    "登录成功：%s%s": "Signed in: %s%s",
+    "登录出错：%s": "Sign-in failed: %s",
+    "这次没登上，随时可以再点「登录 B站」":
+        "Not signed in this time; press Sign in to Bilibili whenever you like",
+    "已取消登录": "Sign-in cancelled",
+    "现在可以下 1080P / 4K，也能贴收藏夹、稍后再看链接整夹导入":
+        "1080P / 4K is available now, and you can paste a favourites or Watch Later link "
+        "to import the whole list",
+
+    # ---------- 收藏夹 / 稍后再看 ----------
+    "收藏夹": "Favourites",
+    "稍后再看": "Watch Later",
+    "收藏夹 %s": "Favourites %s",
+    "正在读列表…": "Reading the list…",
+    "已加入%s：《%s》%d 条": "%s added: %s (%d item(s))",
+    "没加进来": "Nothing added",
+    "下载时按条展开，已下过的照样跳过":
+        "Items are expanded one by one when downloading; saved ones are still skipped",
+    "《%s》是空的，或者里面没有视频": "%s is empty, or has no videos in it",
+    "《%s》已经在列表里了": "%s is already in the list",
+    "读列表出错：%s": "Could not read the list: %s",
+
+    # ---------- 封面与标签 ----------
+    "写入封面与标签": "Write cover and tags",
+    "会写入封面与标签：标题、作者、专辑写进文件本身":
+        "Tags on: title, artist and album are written into the file itself",
+    "不写标签了：文件里只有文件名，播放器会显示「未知艺术家」":
+        "Tags off: only the file name remains, players will show Unknown Artist",
+    "标签没写进去：%s（%s）": "Tags not written: %s (%s)",
+
+    # ---------- B 站画质 ----------
+    "1080P 以上画面声音分开下，下完自动合成":
+        "Above 720P video and audio come as two streams and are merged after download",
+    "登录后可下 1080P / 4K": "Sign in to get 1080P / 4K",
+    "合集 / 多 P 默认整章全下，双击条目或点「选集」可只挑几集；"
+    "付费 / 充电专属会跳过；贴收藏夹 / 稍后再看链接可以整夹导入":
+        "Collections and multi-part videos download whole by default; double-click an item "
+        "or press Select episodes to pick a few. Paid and members-only videos are skipped. "
+        "Paste a favourites or Watch Later link to import the whole list.",
+}
+EN.update(_EN_270)
+_EN_270B = {
+    "④ 转码 / 封面标签 / 查更新 / B 站登录\n"
+    "   · 下载格式：原样保存 或 MP3 128K / 192K / 320K。转码在本机做，\n"
+    "     进度与「后面还有几个」写在下拉框右边；第一次会先把内置的 ffmpeg 解出来。\n"
+    "   · 写入封面与标签：标题、作者、专辑、封面写进文件本身 ——\n"
+    "     不然车机、手机播客 App 里只显示「未知艺术家」。只改文件头，不重新编码。\n"
+    "   · 查更新：喜马拉雅和 B 站可以直接查，第一次只记进度，以后只报新增；\n"
+    "     抖音要看有没有新的得连着浏览器滑一遍，所以直接点下载就行（只下新的）。\n"
+    "   · B 站登录（可选）：右上角「登录 B站」，用你自己的 Edge 扫码。\n"
+    "     登录后能下 1080P / 4K（画面声音分开下、下完自动合成），\n"
+    "     也能贴收藏夹 / 稍后再看链接整夹导入；不登录照样能下 720P。\n"
+    "     凭据用 Windows 自带的 DPAPI 加密存在本机，不上传、不联网；点一下就能退出。":
+        "④ Conversion / tags / new-episode check / Bilibili sign-in\n"
+        "   · Download format: keep as is, or MP3 at 128K / 192K / 320K. Conversion runs "
+        "locally; the progress and queue count sit right of the drop-down. "
+        "The first conversion unpacks the built-in ffmpeg.\n"
+        "   · Write cover and tags: title, artist, album and cover go into the file itself, "
+        "otherwise car stereos and podcast apps only show Unknown Artist. "
+        "Only the header is rewritten, nothing is re-encoded.\n"
+        "   · Check for new: works directly for Ximalaya and Bilibili. The first check just "
+        "records progress; after that only new items are reported. For Douyin, knowing what "
+        "is new means scrolling the profile in a browser, so just press download "
+        "(already saved files are skipped).\n"
+        "   · Bilibili sign-in (optional): press Sign in to Bilibili and scan with your own "
+        "Edge. It unlocks 1080P / 4K (video and audio arrive as two streams and are merged "
+        "after download) and lets you import whole favourites or Watch Later lists. "
+        "720P works without signing in. Credentials are encrypted with the Windows DPAPI "
+        "and stay on this machine; you can sign out at any time.",
+    "B 站登录是可选的：凭据用 Windows 自带的 DPAPI 加密存本机，"
+    "不上传；不登录也能下 720P。":
+        "Bilibili sign-in is optional: the credentials are encrypted with the built-in "
+        "Windows DPAPI and stay on this machine. Nothing is uploaded. 720P works without it.",
+    "● 公开接口 · 登录可选": "● Public API · login optional",
+}
+EN.update(_EN_270B)
