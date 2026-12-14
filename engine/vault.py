@@ -11,7 +11,7 @@ import os
 import threading
 import time
 
-from engine.store import app_dir
+from engine.store import data_dir
 
 
 def _now():
@@ -34,7 +34,7 @@ class Vault:
     STATUS_ORDER = {"重点": 0, "正常": 1, "冷": 2, "停更": 3, "空": 4, "失效": 5}
 
     def __init__(self):
-        self.path = os.path.join(app_dir(), "账号库.json")
+        self.path = os.path.join(data_dir(), "账号库.json")
         self._lock = threading.Lock()
         self.data = {"version": 1, "accounts": {}}
         self.load()
