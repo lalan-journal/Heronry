@@ -1362,3 +1362,174 @@ _EN_271B = {
         "put a portable.txt beside the exe.",
 }
 EN.update(_EN_271B)
+
+# ---------- 2.8.0：批量转码 / 本地播放 ----------
+_EN_280 = {
+    '本地播放 · 听下好的':
+        'Local playback',
+    '批量转码 · 压成 MP3':
+        'Batch convert · shrink to MP3',
+    '开始转码':
+        'Start converting',
+    '已停止（已经写好的文件保留，半截的临时文件会删掉）':
+        'Stopped. Finished files are kept; half-written temp files get removed.',
+    '批量转码已停止':
+        'Batch convert stopped',
+    '播放':
+        'Play',
+    '暂停':
+        'Pause',
+    '上一首':
+        'Previous',
+    '下一首':
+        'Next',
+    '循环：列表':
+        'Loop: list',
+    '循环：单曲':
+        'Loop: one',
+    '循环：关':
+        'Loop: off',
+    '随机：开':
+        'Shuffle: on',
+    '随机：关':
+        'Shuffle: off',
+    '放完整个队列再从头':
+        'Start over when the queue ends',
+    '这首放完重复这首':
+        'Repeat this track',
+    '放完这首就停':
+        'Stop after this track',
+    '放完了':
+        'Playback finished',
+    '随机开了：下一首随机挑':
+        'Shuffle on: the next track is picked at random',
+    '随机关了：按顺序放':
+        'Shuffle off: playing in order',
+    '音量':
+        'Volume',
+    '正在播放':
+        'Playing',
+    '还没有在放':
+        'Nothing playing',
+    '点下面的「听下载目录」，或者把文件加进来':
+        'Hit "Play the download folder" below, or add files',
+    '正在准备…（M4A 这类要先用内置 ffmpeg 转一份临时文件）':
+        'Preparing… (M4A and friends get a temporary file from the built-in ffmpeg first)',
+    '播不了：%s':
+        "Can't play: %s",
+    '本地播放没成功：%s（%s）':
+        'Local playback failed: %s (%s)',
+    '队列是空的':
+        'The queue is empty',
+    '队列 %d 首':
+        '%d in queue',
+    '加入文件':
+        'Add files',
+    '加入文件夹':
+        'Add folder',
+    '听下载目录':
+        'Play the download folder',
+    '清空队列':
+        'Clear queue',
+    '选要听的文件':
+        'Pick files to play',
+    '选一个文件夹':
+        'Pick a folder',
+    '这个文件夹里没有音频':
+        'No audio in this folder',
+    '整夹入队：%d 首':
+        'Whole folder queued: %d tracks',
+    '加了 %d 首':
+        'Added %d tracks',
+    '下载目录还不存在，先下一两个就有了':
+        "The download folder doesn't exist yet — download something first",
+    '③ 本地文件 · 转码与播放':
+        '③ Local files · convert & play',
+    '打开播放器':
+        'Open player',
+    '批量转码':
+        'Batch convert',
+    '转码：M4A / MP4 / FLAC 压成 MP3（64K 起，原文件一个都不删）；播放：下好的直接听。都在本机做，不联网。':
+        'Convert: M4A / MP4 / FLAC into MP3 (from 64K, originals kept).\nPlay: listen to what you already downloaded. All local, no network.',
+    '把已有的音频压小':
+        'Shrink the audio you already have',
+    '选几个文件或一整个文件夹都行：M4A / MP4 / FLAC / OGG / AAC / WAV。转好的 MP3 写在源文件旁边（也可以指定一个文件夹），原文件一个都不删。全在本机做，不联网。':
+        'Pick a few files or a whole folder: M4A / MP4 / FLAC / OGG / AAC / WAV.\nThe MP3 lands next to the source (or in a folder you pick) and no original\nis ever deleted. Everything runs locally — no network.',
+    '码率':
+        'Bitrate',
+    '放哪儿':
+        'Where',
+    '源文件旁边':
+        'Next to the source',
+    '指定文件夹':
+        'A folder I pick',
+    '跟源文件放一起':
+        'Same place as the source',
+    '还没选':
+        'Not chosen',
+    '选择…':
+        'Choose…',
+    '选输出文件夹':
+        'Pick the output folder',
+    '这个文件夹用不了':
+        "Can't use this folder",
+    '64K：语音够用，一集 40 分钟播客约 19 MB，车机最省':
+        '64K: fine for speech — a 40-minute episode is about 19 MB, easiest on car stereos',
+    '96K：语音更稳一点':
+        '96K: a bit safer for speech',
+    '128K：音乐也够听':
+        '128K: good enough for music',
+    '192K：留档':
+        '192K: for archiving',
+    '320K：跟原文件差不多大，意义有限':
+        '320K: nearly the original size, rarely worth it',
+    '音频 / 视频':
+        'Audio / video',
+    '全部文件':
+        'All files',
+    '选要压小的文件':
+        'Pick files to shrink',
+    '还没加文件':
+        'No files yet',
+    '共 %d 个':
+        '%d in total',
+    '加入':
+        'Add',
+    '待转：%s':
+        'Queued: %s',
+    '正在转：%s':
+        'Converting: %s',
+    '跳过：%s':
+        'Skipped: %s',
+    '跳过 %d 个：MP3 已经不用再压了，别的不是声音文件':
+        "Skipped %d: MP3s need no shrinking and the rest aren't audio",
+    '加了 %d 个，选好码率点「开始转码」':
+        '%d added — pick a bitrate, then hit "Start converting"',
+    '这个文件夹里没有要压的东西（MP3 不用再压）':
+        "Nothing to shrink in this folder (MP3s don't need it)",
+    '还在转，先「停止」再清':
+        'Still converting — press Stop first',
+    '上一批还在转，等它转完（或者点「停止」）':
+        'The previous batch is still running — wait for it (or press Stop)',
+    '先加入几个文件':
+        'Add some files first',
+    '排了 %d 个，正在转 %dK —— 原文件不动，转好会写在这里':
+        '%d queued, converting to %dK — originals untouched, results land here',
+    '批量转码：%d 个文件 → %dK MP3（%s）':
+        'Batch convert: %d files → %dK MP3 (%s)',
+    '第一次用：正在把内置的转码组件解出来 %d%%':
+        'First run: unpacking the built-in converter %d%%',
+    '正在转 %d/%d 秒':
+        'Converting %d/%d s',
+    '转好了：%s → %s':
+        'Converted: %s → %s',
+    '没转成：%s（%s）':
+        'Failed: %s (%s)',
+    '没有转成：%s（%s）':
+        'Failed: %s (%s)',
+    '完成：成功 %d 个，失败 %d 个（原文件都还在）':
+        'Done: %d succeeded, %d failed (every original is still there)',
+    '批量转码结束：成功 %d，失败 %d':
+        'Batch convert finished: %d ok, %d failed',
+}
+EN.update(_EN_280)
