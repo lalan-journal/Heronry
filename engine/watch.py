@@ -17,7 +17,7 @@ import os
 import threading
 import time
 
-from engine.store import app_dir
+from engine.store import data_dir
 
 
 def _now():
@@ -26,7 +26,7 @@ def _now():
 
 class Watch:
     def __init__(self):
-        self.path = os.path.join(app_dir(), "追更.json")
+        self.path = os.path.join(data_dir(), "追更.json")
         self._lock = threading.Lock()
         self.data = {"v": 1, "items": {}}
         self.load()
