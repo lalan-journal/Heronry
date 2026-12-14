@@ -27,7 +27,7 @@ from engine import bilibili as bl
 from engine import himalaya as xm
 from engine.history import History, SRC_BILI, SRC_DOUYIN, SRC_XM
 from engine.meta import Meta
-from engine.store import Store, app_dir
+from engine.store import Store, app_dir, data_dir, migrate
 from engine.vault import Vault
 from engine import codec
 from engine.codec import Transcoder
@@ -37,7 +37,7 @@ from engine.watch import Watch
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.7.0"
+VERSION = "2.7.1"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
@@ -99,7 +99,7 @@ apply_theme("dark")
 
 # ---------- 界面偏好（深色/浅色、中/英） ----------
 def _pref_file():
-    return os.path.join(app_dir(), "settings.json")
+    return os.path.join(data_dir(), "settings.json")
 
 
 def load_prefs():
@@ -687,7 +687,7 @@ class VaultWindow(tk.Toplevel):
         tk.Toplevel.__init__(self, app.root)
         self.app = app
         self.vault = app.vault
-        self.title(tr("账号库 · %s") % APP_TITLE)
+        self.title(tr("抖音账号库 · %s") % APP_TITLE)
         self.configure(bg=BG)
         try:
             sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
@@ -722,7 +722,8 @@ class VaultWindow(tk.Toplevel):
 
         head = tk.Frame(wrap, bg=PANEL)
         head.pack(fill="x", padx=12, pady=(10, 6))
-        tk.Label(head, text=tr("账号库"), bg=PANEL, fg=CYAN, font=FONT_B).pack(side="left")
+        tk.Label(head, text=tr("抖音账号库"), bg=PANEL, fg=CYAN,
+                 font=FONT_B).pack(side="left")
         self.stat = tk.Label(head, text="", bg=PANEL, fg=MUTED, font=FONT_S)
         self.stat.pack(side="left", padx=10)
 
@@ -982,7 +983,7 @@ class WorkWindow(tk.Toplevel):
         tk.Toplevel.__init__(self, app.root)
         self.app = app
         self.meta = app.meta
-        self.title(tr("作品库 · %s") % APP_TITLE)
+        self.title(tr("抖音作品库 · %s") % APP_TITLE)
         self.configure(bg=BG)
         try:
             sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
@@ -1016,7 +1017,8 @@ class WorkWindow(tk.Toplevel):
 
         head = tk.Frame(wrap, bg=PANEL)
         head.pack(fill="x", padx=12, pady=(10, 6))
-        tk.Label(head, text=tr("作品库"), bg=PANEL, fg=CYAN, font=FONT_B).pack(side="left")
+        tk.Label(head, text=tr("抖音作品库"), bg=PANEL, fg=CYAN,
+                 font=FONT_B).pack(side="left")
         self.stat = tk.Label(head, text="", bg=PANEL, fg=MUTED, font=FONT_S)
         self.stat.pack(side="left", padx=10)
 
@@ -2125,6 +2127,16 @@ class AboutWindow(tk.Toplevel):
                               "不上传；不登录也能下 720P。"),
                  bg=BG, fg=MUTED, font=FONT_S, anchor="w",
                  justify="left", wraplength=wrap).pack(fill="x", pady=(0, 6))
+        # 抖音不登录只放最新约 35 条 —— 这是平台的限制，不是软件抠门，得说清
+        tk.Label(pad, text=tr("抖音登录办一次就行：不登录时抖音主页只放最新约 35 条，"
+                              "登录后才会一路翻下去。走专用浏览器扫码，程序不碰密码、不上传。"),
+                 bg=BG, fg=MUTED, font=FONT_S, anchor="w",
+                 justify="left", wraplength=wrap).pack(fill="x", pady=(0, 6))
+        # 放桌面双击的人最多，数据去哪儿必须交代
+        tk.Label(pad, text=tr("记录、设置、日志、登录态都在 %LOCALAPPDATA%\\Heronry 这一个"
+                              "文件夹里，不往 exe 旁边散；想随身带就在 exe 旁边放个 portable.txt。"),
+                 bg=BG, fg=MUTED, font=FONT_S, anchor="w",
+                 justify="left", wraplength=wrap).pack(fill="x", pady=(0, 6))
 
         def para(text, fg=MUTED, font=FONT, gap=(0, 0)):
             tk.Label(pad, text=text, bg=BG, fg=fg, font=font, anchor="w",
@@ -2770,9 +2782,9 @@ class App:
         self._btn(bar, tr("关于"), self.open_about, "ghost").pack(side="right", padx=(0, 8), pady=5)
         self._btn(bar, tr("免责"), self.open_disclaimer, "ghost").pack(side="right", padx=(0, 6), pady=5)
         self._btn(bar, tr("使用说明"), self.show_help, "ghost").pack(side="right", padx=(0, 6), pady=5)
-        self._btn(bar, tr("作品库"), self.open_works, "normal").pack(side="right", padx=(0, 6), pady=5)
         self._btn(bar, tr("下载历史"), self.open_history, "normal").pack(side="right", padx=(0, 6), pady=5)
-        self._btn(bar, tr("账号库"), self.open_vault, "primary").pack(side="right", padx=(0, 8), pady=5)
+        self._btn(bar, tr("抖音账号库"), self.open_vault, "primary").pack(side="right", padx=(0, 6), pady=5)
+        self._btn(bar, tr("抖音作品库"), self.open_works, "normal").pack(side="right", padx=(0, 6), pady=5)
 
         # ---------- ① 内容源 + 列表 ----------
         _xm = (self.source == "xm")
@@ -2802,10 +2814,18 @@ class App:
                       ).pack(side="left", padx=(8, 0))
         # B 站登录：只有 B 站源才摆。登录是可选的 —— 不登也能下 720P
         self.bili_login_btn = None
+        self.btn_dy_login = None
         if _bili:
             self.bili_login_btn = self._pill(srow, "", self.bili_login)
             self.bili_login_btn.pack(side="right")
             self._paint_login()
+        elif not _xm:
+            # 抖音登录：不登录时抖音主页只放最新约 35 条，早晚要办一次。
+            # 摆在这里（跟 B 站胶囊对称），想登就登，不必等点「开始」被拦。
+            # 不放顶栏：顶栏按钮多，多一个就把最后那个挤成一条缝。
+            self.btn_dy_login = self._pill(srow, "", self.douyin_login)
+            self.btn_dy_login.pack(side="right")
+            self._paint_dy_login()
 
         row = tk.Frame(body1, bg=PANEL)
         row.pack(fill="x")
@@ -3089,7 +3109,7 @@ class App:
 
     def log(self, msg):
         try:
-            p = os.path.join(app_dir(), "run.log")
+            p = os.path.join(data_dir(), "run.log")
             if os.path.exists(p) and os.path.getsize(p) > 2 * 1024 * 1024:
                 os.remove(p)
             with open(p, "a", encoding="utf-8") as f:
@@ -3585,6 +3605,73 @@ class App:
         except Exception:
             pass
 
+    # ---------- 抖音登录 ----------
+    def _dy_remembered(self):
+        """本地存过抖音登录态吗？（只读那个备份文件，不启动浏览器）"""
+        try:
+            from engine.browser import cookie_file
+            p = cookie_file()
+            if not os.path.isfile(p) or os.path.getsize(p) < 32:
+                return False
+            with open(p, "r", encoding="utf-8") as f:
+                arr = json.load(f)
+            return any(isinstance(c, dict)
+                       and c.get("name") in ("sessionid", "sessionid_ss")
+                       and c.get("value") for c in arr)
+        except Exception:
+            return False
+
+    def _paint_dy_login(self):
+        """按钮自己就说清状态，别让人点进去才知道登没登"""
+        bt = getattr(self, "btn_dy_login", None)
+        if bt is None:
+            return
+        try:
+            if self.cdp and self.browser and self.browser.alive() and self._has_login():
+                bt.configure(text=tr("抖音已登录"), fg=GREEN)
+            elif self._dy_remembered():
+                bt.configure(text=tr("登录抖音（已记住）"), fg=FG)
+            else:
+                bt.configure(text=tr("登录抖音"), fg=FG)
+        except Exception:
+            pass
+
+    def douyin_login(self):
+        """提前扫码登录抖音。
+
+        为什么必须有这一步：抖音**没登录只放最新约 35 条**（江湖工具箱那个现象
+        也是这个原因），登录后主页才会一路翻下去。所以第一次采集本来就会弹窗等扫码 ——
+        这个按钮只是让你想登的时候随手登，不必等到点「开始」才被拦。
+        """
+        if self.busy:
+            self.log(tr("正在跑别的任务，等它跑完再登录"))
+            return
+        if self.cdp and self.browser and self.browser.alive() and self._has_login():
+            self.log(tr("抖音已经登录了，可以直接开始"))
+            self._paint_dy_login()
+            return
+        self.busy = True
+        self.log(tr("打开专用浏览器，请在窗口里扫码登录抖音（只需一次）"))
+
+        def run():
+            ok = False
+            try:
+                ok = self._ensure_browser()
+            except Exception as e:
+                self.log(tr("登录失败：%s") % e)
+            try:
+                if ok:
+                    self.log(tr("抖音已登录，状态存在本机，下次不用再扫"))
+                    self.ui(lambda: self.set_status(tr("抖音已登录"), GREEN))
+                else:
+                    self.log(tr("这次没登上；点「开始」时会再等你一次"))
+                    self.ui(lambda: self.set_status(tr("抖音未登录"), MUTED))
+            finally:
+                self.busy = False
+                self.ui(self._paint_dy_login)
+
+        threading.Thread(target=run, daemon=True).start()
+
     def bili_login(self):
         """已登录 → 问要不要退出；未登录 → 开窗口扫码"""
         if bl.has_cookie():
@@ -3770,7 +3857,7 @@ class App:
 
     # ================= B 站：视频 / 多 P / 合集 =================
     def _bili_file(self):
-        return os.path.join(app_dir(), "B站列表.json")
+        return os.path.join(data_dir(), "B站列表.json")
 
     def _save_bili(self):
         try:
@@ -4554,7 +4641,7 @@ class App:
         return ok, fail
 
     def _xm_file(self):
-        return os.path.join(app_dir(), "专辑列表.json")
+        return os.path.join(data_dir(), "专辑列表.json")
 
     def _save_xm(self):
         try:
@@ -5056,7 +5143,7 @@ class App:
         self._hist_win = HistoryWindow(self)
 
     def _acc_file(self):
-        return os.path.join(app_dir(), "账号列表.json")
+        return os.path.join(data_dir(), "账号列表.json")
 
     def _save_accounts(self):
         if self.source == "xm":
@@ -5595,9 +5682,18 @@ class App:
         except Exception:
             return 192
 
+    def _fmt_btn_text(self):
+        """按钮上那行字，末尾自己画 ▾。
+
+        tk 默认的指示器（indicatoron=True）在浅色主题下是条细横杠，看着像分隔线；
+        早先为了避这个把 indicatoron 关了又忘了画箭头 —— 于是它长得像「只读的当前值」，
+        用户不知道要点。现在箭头写进文字里，深浅两套配色都看得清。
+        """
+        return _fmt_label(self.codec_fmt) + "  ▾"
+
     def _fmt_drop(self, parent):
-        """格式下拉。indicatoron=False + 自己画 ▾ —— tk 默认那个三角在浅色下是条横杠"""
-        mb = tk.Menubutton(parent, text=_fmt_label(self.codec_fmt), bg=PANEL2,
+        """格式下拉。indicatoron=False + 文字里带 ▾ —— 箭头在两种主题下都稳"""
+        mb = tk.Menubutton(parent, text=self._fmt_btn_text(), bg=PANEL2,
                            fg=FG, font=FONT_S, relief="flat", bd=0, padx=8, pady=2,
                            cursor="hand2", activebackground=BTN, activeforeground=CYAN,
                            highlightthickness=1, highlightbackground=LINE,
@@ -5637,7 +5733,7 @@ class App:
         fmt = fmt if fmt in FORMATS else "orig"
         self.codec_fmt = fmt
         try:
-            self._fmt_mb.configure(text=_fmt_label(fmt))
+            self._fmt_mb.configure(text=self._fmt_btn_text())
         except Exception:
             pass
         try:
@@ -6177,7 +6273,8 @@ class App:
             "   · 节奏：保守最不容易被限速，标准是推荐的\n\n"
             "③ 点「全部采集并下载」\n"
             "   · 会按列表顺序，一个号一个号采集 + 下载；\n"
-            "   · 第一次需要在一个专用的浏览器窗口里扫码登录一次，之后会记住；\n"
+            "   · 第一次要在专用浏览器窗口里扫码登录一次（抖音不登录只放最新约 35 条，\n"
+            "     登了才会一路往下翻；① 区「内容源」右边那个「登录抖音」可以随时先登好），\n"
             "   · 每个号单独一个文件夹，文件名是「日期_描述_编号」；\n"
             "   · 下过的会记住，重复跑也不会重复下；\n"
             "   · 采完会跟主页上的作品数对一下，差得多的自动再采一遍；\n"
@@ -6191,8 +6288,9 @@ class App:
             "· 一次下太多（几百个）可能被 Douyin 限速，歇几分钟点「重试失败项」。")
             + "\n\n" + tr(
             "④ 转码 / 封面标签 / 查更新 / B 站登录\n"
-            "   · 下载格式：原样保存 或 MP3 128K / 192K / 320K。转码在本机做，\n"
-            "     进度与「后面还有几个」写在下拉框右边；第一次会先把内置的 ffmpeg 解出来。\n"
+            "   · 下载格式（就是右边带 ▾ 那个，点开挑）：原样保存 或 MP3 128K / 192K / 320K。\n"
+            "     转码在本机做，进度与「后面还有几个」写在下拉框右边；\n"
+            "     第一次会先把内置的 ffmpeg 解出来。\n"
             "   · 写入封面与标签：标题、作者、专辑、封面写进文件本身 ——\n"
             "     不然车机、手机播客 App 里只显示「未知艺术家」。只改文件头，不重新编码。\n"
             "   · 查更新：喜马拉雅和 B 站可以直接查，第一次只记进度，以后只报新增；\n"
@@ -6200,7 +6298,15 @@ class App:
             "   · B 站登录（可选）：右上角「登录 B站」，用你自己的 Edge 扫码。\n"
             "     登录后能下 1080P / 4K（画面声音分开下、下完自动合成），\n"
             "     也能贴收藏夹 / 稍后再看链接整夹导入；不登录照样能下 720P。\n"
-            "     凭据用 Windows 自带的 DPAPI 加密存在本机，不上传、不联网；点一下就能退出。"))
+            "     凭据用 Windows 自带的 DPAPI 加密存在本机，不上传、不联网；点一下就能退出。")
+            + "\n\n" + tr(
+            "⑤ 数据放在哪儿（桌面不会被弄乱）\n"
+            "   · 记录、设置、日志、登录态都在 %LOCALAPPDATA%\\Heronry 这一个文件夹里；\n"
+            "     exe 放桌面也只是桌面多一个图标。资源管理器地址栏粘 %LOCALAPPDATA% 就能找到。\n"
+            "   · 想整个带走（U 盘）：在 exe 旁边放一个空文件 portable.txt（或 便携.txt），\n"
+            "     数据就收在 exe 旁边的「Heronry数据」文件夹里，拷这一个文件夹就全带走。\n"
+            "   · 老版本升级上来：以前散在 exe 旁边的记录、登录态、组件，\n"
+            "     第一次运行会自动搬进数据目录，不用手动搬，也不会重下。"))
 
     def on_close(self):
         if getattr(self, "_closing", False):
@@ -6306,6 +6412,12 @@ def _sweep_old_mei(days=3):
 
 def main():
     _sanitize_env()
+    # 旧版把记录 / 设置 / 日志写在 exe 旁边（放桌面就散一桌面）→ 先搬进数据目录，
+    # 再读 settings、再建界面。搬完桌面就只剩 exe 这一个文件。
+    try:
+        migrate(log=lambda s: print(s))
+    except Exception:
+        pass
     if sys.platform == "win32":
         try:
             import ctypes
@@ -6318,7 +6430,7 @@ def main():
     # 下次"软件自己退了"就能有据可查。
     try:
         import faulthandler
-        _tf = open(os.path.join(app_dir(), "run_trace.txt"), "a", encoding="utf-8")
+        _tf = open(os.path.join(data_dir(), "run_trace.txt"), "a", encoding="utf-8")
         _tf.write("\n==== %s 启动 v%s ====\n" % (time.strftime("%Y-%m-%d %H:%M:%S"), VERSION))
         _tf.flush()
         faulthandler.enable(file=_tf, all_threads=True)
@@ -6330,7 +6442,7 @@ def main():
     def _crash(t, v, tb):
         import traceback
         try:
-            with open(os.path.join(app_dir(), "run.log"), "a", encoding="utf-8") as f:
+            with open(os.path.join(data_dir(), "run.log"), "a", encoding="utf-8") as f:
                 f.write("\n[CRASH] " + "".join(traceback.format_exception(t, v, tb)) + "\n")
         except Exception:
             pass
@@ -6355,6 +6467,10 @@ def _selfcheck():
     结果写到 exe 同目录的 _selfcheck.txt（窗口版没有控制台）。
     """
     out = ["version %s" % VERSION]
+    try:
+        out.append("数据目录 %s" % data_dir())
+    except Exception:
+        pass
     base = getattr(sys, "_MEIPASS", app_dir())
 
     # ① 联网
@@ -6579,8 +6695,11 @@ def _selfcheck():
         out.append("PATH 残留 _MEI：源码运行，跳过")
 
     txt = "\n".join(out)
+    # 结果落哪儿：默认数据目录（不往 exe 旁边写），测试时可用环境变量指定
+    dst = (os.environ.get("HERONRY_SELFCHECK_OUT")
+           or os.path.join(data_dir(), "_selfcheck.txt"))
     try:
-        with open(os.path.join(app_dir(), "_selfcheck.txt"), "w", encoding="utf-8") as f:
+        with open(dst, "w", encoding="utf-8") as f:
             f.write(txt + "\n")
     except Exception:
         pass
