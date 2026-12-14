@@ -354,3 +354,18 @@ def build_jobs(tracks, download_root, album_title, uid,
                         src="xm", album=album_title or "",
                         page="https://www.ximalaya.com/sound/%s" % tid))
     return jobs, stat
+
+
+def latest(aid, since=0, timeout=30):
+    """读一次 Feed，只返回最近更新时间与集数 —— 给「查更新」用
+
+    只读专辑自己的公开 RSS，跟下载走的是同一条路，没有第二套接口。
+    """
+    meta = {}
+    title, tracks = fetch_feed(aid, timeout=timeout, meta=meta)
+    cts = [_to_ms(t.get("ct")) for t in (tracks or [])]
+    cts = [c for c in cts if c]
+    since = int(since or 0)
+    return {"title": title, "author": meta.get("author") or "",
+            "count": len(tracks or []), "last": max(cts) if cts else 0,
+            "new": sum(1 for c in cts if since and c > since) if since else 0}
