@@ -34,7 +34,7 @@ B 站源也要联网：连 api.bilibili.com 读视频信息、连 bilivideo.com 
    「添加」这一行，三种都能填：
      · 直接打 Douyin 号    91718726759
      · 直接打昵称      郭老师
-     · 粘主页链接      https://www.douyin.com/user/MS4wLjABAAAA...
+     · 粘主页链接      https://www.douyin.com/user/MS4w...
        或分享短链、整段分享文案（会自动把链接挑出来）
    点「添加」后：
      · 打的是 Douyin 号 / 昵称，程序会自己去搜；
