@@ -12,6 +12,9 @@ hiddenimports += ['i18n', 'winreg', 'ssl', '_ssl', 'http.client',
                   # 2.7.0：B 站登录凭据走 Windows 自带的 DPAPI（ctypes 直调），
                   # 写标签要临时文件。这几个都不是 tkinter 依赖，漏了就「点登录就闪退」
                   'ctypes', 'ctypes.wintypes', 'tempfile',
+                  # 2.8.0：本地播放走 winmm.dll 的 mciSendStringW（ctypes 直调），
+                  # 播放通道是一条常驻线程 + 队列；批量转码要 random（随机播）
+                  'random',
                   'tkinter', 'tkinter.ttk', 'tkinter.filedialog', 'tkinter.messagebox']
 
 
