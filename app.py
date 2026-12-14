@@ -34,10 +34,11 @@ from engine.codec import Transcoder
 from engine import tags
 from engine import bsession
 from engine.watch import Watch
+from engine import player as pl
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.7.1"
+VERSION = "2.8.0"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
@@ -1893,6 +1894,806 @@ class CodecWindow(tk.Toplevel):
             pass
 
 
+class TranscodeWindow(tk.Toplevel):
+    """批量转码：把本地已有的 M4A / MP4 / FLAC 压成 MP3（64K 起）
+
+    这就是「瘦音」那件事搬进来 —— 下载完想塞车机、想手机省空间，不用再开一个软件。
+    队列直接复用下载器的 codec.Transcoder：进度、重名保护、临时文件、组件解包都是现成的。
+    原文件一律不动（删原文件这种事不替用户做），这是一条硬规矩。
+    """
+
+    def __init__(self, app):
+        tk.Toplevel.__init__(self, app.root)
+        self.app = app
+        self.title(tr("批量转码 · 压成 MP3"))
+        self.configure(bg=PANEL)
+        self.transient(app.root)
+        self.resizable(False, False)
+        self.files = []
+        self.rows = []                 # [{"src": .., "text": .., "state": 排队/好/坏}]
+        self.kbps = 128
+        self.out_dir = ""
+        self.n_todo = 0
+        self.n_ok = 0
+        self.n_fail = 0
+        self.tc = Transcoder(
+            on_start=self._ui(self._on_start),
+            on_progress=self._ui(self._on_prog),
+            on_done=self._ui(self._on_done),
+            on_fail=self._ui(self._on_fail),
+            on_prep=self._ui(self._on_prep))
+        self._build()
+        self._refresh()
+        self._center()
+
+    # ---------- 线程 → 界面 ----------
+    def _ui(self, fn):
+        """工作线程回界面的唯一通道：走 App 的队列，由 pump 在主线程执行
+
+        别用 self.after() —— 从子线程调 Tk 会间歇性抛
+        「main thread is not in main loop」，回调就悄悄丢了（进度条永远不动）。
+        """
+        def wrap(*a):
+            try:
+                self.app.ui(lambda: self._safe(fn, *a))
+            except Exception:
+                pass
+        return wrap
+
+    def _safe(self, fn, *a):
+        try:
+            if self.winfo_exists():
+                fn(*a)
+        except Exception:
+            pass
+
+    # ---------- 界面 ----------
+    def _build(self):
+        wrap = tk.Frame(self, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
+        wrap.pack(fill="both", expand=True, padx=12, pady=12)
+        body = tk.Frame(wrap, bg=PANEL)
+        body.pack(fill="both", expand=True, padx=16, pady=(14, 12))
+
+        tk.Label(body, text=tr("把已有的音频压小"), bg=PANEL, fg=CYAN,
+                 font=FONT_T, anchor="w").pack(fill="x")
+        tk.Label(body, text=tr("选几个文件或一整个文件夹都行：M4A / MP4 / FLAC / OGG / AAC / WAV。"
+                              "转好的 MP3 写在源文件旁边（也可以指定一个文件夹），"
+                              "原文件一个都不删。全在本机做，不联网。"),
+                 bg=PANEL, fg=FG, font=FONT_S, anchor="w", justify="left",
+                 wraplength=560).pack(fill="x", pady=(8, 10))
+
+        box = tk.Frame(body, bg=PANEL2, highlightthickness=1, highlightbackground=LINE)
+        box.pack(fill="both", expand=True)
+        self.lb = tk.Listbox(box, height=7, bg=PANEL2, fg=FG, selectbackground=BTN,
+                             selectforeground=FG, bd=0, highlightthickness=0,
+                             activestyle="none", font=FONT_S)
+        sb = ttk.Scrollbar(box, command=self.lb.yview,
+                           style="Dark.Vertical.TScrollbar")
+        self.lb.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.lb.pack(side="left", fill="both", expand=True, padx=(6, 0), pady=4)
+
+        r1 = tk.Frame(body, bg=PANEL)
+        r1.pack(fill="x", pady=(8, 0))
+        self.app._btn(r1, tr("加入文件"), self.add_files, "normal").pack(side="left")
+        self.app._btn(r1, tr("加入文件夹"), self.add_folder_pick, "normal").pack(side="left", padx=6)
+        self.app._btn(r1, tr("清空"), self.clear, "ghost").pack(side="left")
+        self.cnt = tk.Label(r1, text="", bg=PANEL, fg=MUTED, font=FONT_S)
+        self.cnt.pack(side="right")
+
+        r2 = tk.Frame(body, bg=PANEL)
+        r2.pack(fill="x", pady=(10, 0))
+        tk.Label(r2, text=tr("码率"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        self.kbps_var = tk.StringVar(value="128")
+        for kb in (64, 96, 128, 192, 320):
+            tk.Radiobutton(r2, text="%dK" % kb, variable=self.kbps_var, value=str(kb),
+                           command=self._on_kbps, bg=PANEL, fg=FG, selectcolor=PANEL2,
+                           activebackground=PANEL, activeforeground=CYAN, font=FONT_S,
+                           bd=0, highlightthickness=0).pack(side="left", padx=(6, 0))
+        self.hint = tk.Label(r2, text="", bg=PANEL, fg=DIM, font=FONT_S)
+        self.hint.pack(side="left", padx=10)
+
+        r3 = tk.Frame(body, bg=PANEL)
+        r3.pack(fill="x", pady=(8, 0))
+        tk.Label(r3, text=tr("放哪儿"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        self.out_var = tk.StringVar(value="near")
+        for val, txt in (("near", tr("源文件旁边")), ("pick", tr("指定文件夹"))):
+            tk.Radiobutton(r3, text=txt, variable=self.out_var, value=val,
+                           command=self._on_out, bg=PANEL, fg=FG, selectcolor=PANEL2,
+                           activebackground=PANEL, activeforeground=CYAN, font=FONT_S,
+                           bd=0, highlightthickness=0).pack(side="left", padx=(6, 0))
+        self.app._btn(r3, tr("选择…"), self.pick_out, "ghost").pack(side="right")
+        self.out_lbl = tk.Label(r3, text="", bg=PANEL, fg=DIM, font=FONT_S, anchor="e")
+        self.out_lbl.pack(side="right", padx=8)
+
+        r4 = tk.Frame(body, bg=PANEL)
+        r4.pack(fill="x", pady=(12, 0))
+        self.btn_go = self.app._btn(r4, tr("开始转码"), self.start, "go")
+        self.btn_go.pack(side="left")
+        self.btn_stop = self.app._btn(r4, tr("停止"), self.stop, "ghost")
+        self.btn_stop.pack(side="left", padx=6)
+        self.btn_stop.configure(state="disabled")
+        self.bar = Bar(r4, width=150, height=12)
+        self.bar.pack(side="left", padx=(8, 0))
+        self.app._btn(r4, tr("关闭"), self.close, "ghost").pack(side="right")
+
+        self.stat = tk.Label(body, text="", bg=PANEL, fg=MUTED, font=FONT_S,
+                             anchor="w", justify="left", wraplength=560)
+        self.stat.pack(fill="x", pady=(8, 0))
+
+    def _center(self):
+        try:
+            self.update_idletasks()
+            w = max(620, self.winfo_reqwidth())
+            h = self.winfo_reqheight()
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            self.geometry("%dx%d+%d+%d" % (w, h, max(20, (sw - w) // 2),
+                                           max(30, (sh - h) // 3)))
+        except Exception:
+            self.geometry("660x560+200+140")
+
+    # ---------- 列表 ----------
+    def _refresh(self):
+        try:
+            self.cnt.configure(text=tr("共 %d 个") % len(self.files)
+                               if self.files else tr("还没加文件"))
+            self.lb.delete(0, "end")
+            for r in self.rows:
+                self.lb.insert("end", r["text"])
+        except Exception:
+            pass
+
+    def _say(self, text):
+        try:
+            self.stat.configure(text=text)
+        except Exception:
+            pass
+
+    def _row_of(self, src):
+        key = os.path.normcase(os.path.abspath(src))
+        for r in self.rows:
+            if r["key"] == key:
+                return r
+        return None
+
+    def _add(self, paths):
+        n_skip = 0
+        for p in paths:
+            p = str(p or "")
+            if not p or not os.path.isfile(p):
+                continue
+            if not codec.can_do(p):
+                n_skip += 1
+                continue
+            key = os.path.normcase(os.path.abspath(p))
+            if any(r["key"] == key for r in self.rows):
+                continue
+            self.files.append(p)
+            self.rows.append({"key": key, "src": p,
+                              "text": tr("待转：%s") % os.path.basename(p),
+                              "state": "wait"})
+        self._refresh()
+        if n_skip:
+            self._say(tr("跳过 %d 个：MP3 已经不用再压了，别的不是声音文件") % n_skip)
+        elif self.files:
+            self._say(tr("加了 %d 个，选好码率点「开始转码」") % len(self.files))
+
+    def add_files(self):
+        types = [(tr("音频 / 视频"),
+                  "*.m4a *.mp4 *.m4b *.aac *.flac *.ogg *.opus *.wma *.wav *.mov *.webm"),
+                 (tr("全部文件"), "*.*")]
+        try:
+            sel = filedialog.askopenfilenames(parent=self, title=tr("选要压小的文件"),
+                                              filetypes=types)
+        except Exception:
+            sel = []
+        if sel:
+            self._add(list(sel))
+
+    def add_folder_pick(self):
+        try:
+            d = filedialog.askdirectory(parent=self, title=tr("选一个文件夹"))
+        except Exception:
+            d = ""
+        if d:
+            self.add_folder(d)
+
+    def add_folder(self, folder):
+        got = []
+        try:
+            for root, _dirs, names in os.walk(folder):
+                for n in sorted(names):
+                    p = os.path.join(root, n)
+                    if codec.can_do(p):
+                        got.append(p)
+        except Exception:
+            pass
+        if got:
+            self._add(got)
+        else:
+            self._say(tr("这个文件夹里没有要压的东西（MP3 不用再压）"))
+
+    def clear(self):
+        if self.tc.pending():
+            self._say(tr("还在转，先「停止」再清"))
+            return
+        self.files = []
+        self.rows = []
+        self.n_todo = self.n_ok = self.n_fail = 0
+        self.bar.set(0)
+        self._refresh()
+        self._say("")
+
+    # ---------- 选项 ----------
+    def _on_kbps(self):
+        try:
+            self.kbps = int(self.kbps_var.get())
+        except Exception:
+            self.kbps = 128
+        hint = {64: tr("64K：语音够用，一集 40 分钟播客约 19 MB，车机最省"),
+                96: tr("96K：语音更稳一点"),
+                128: tr("128K：音乐也够听"),
+                192: tr("192K：留档"),
+                320: tr("320K：跟原文件差不多大，意义有限")}.get(self.kbps, "")
+        try:
+            self.hint.configure(text=hint)
+        except Exception:
+            pass
+
+    def _on_out(self):
+        self._paint_out()
+
+    def _paint_out(self):
+        try:
+            if self.out_var.get() == "pick":
+                self.out_lbl.configure(text=self.out_dir or tr("还没选"))
+            else:
+                self.out_lbl.configure(text=tr("跟源文件放一起"))
+        except Exception:
+            pass
+
+    def pick_out(self):
+        try:
+            d = filedialog.askdirectory(parent=self, title=tr("选输出文件夹"))
+        except Exception:
+            d = ""
+        if d:
+            self.out_dir = d
+            self.out_var.set("pick")
+            self._paint_out()
+
+    # ---------- 转 ----------
+    def start(self):
+        if self.tc.pending():
+            self._say(tr("上一批还在转，等它转完（或者点「停止」）"))
+            return
+        if not self.files:
+            self._say(tr("先加入几个文件"))
+            return
+        self._on_kbps()
+        out_dir = self.out_dir if self.out_var.get() == "pick" else ""
+        if out_dir:
+            try:
+                os.makedirs(out_dir, exist_ok=True)
+            except Exception as e:
+                messagebox.showerror(tr("这个文件夹用不了"), str(e), parent=self)
+                return
+        for r in self.rows:
+            r["state"] = "wait"
+            r["text"] = tr("待转：%s") % os.path.basename(r["src"])
+        self.n_todo = self.n_ok = self.n_fail = 0
+        self.bar.set(0)
+        todo = list(self.files)
+        for p in todo:
+            if self.tc.submit(p, self.kbps, True, "", "batch", out_dir):
+                self.n_todo += 1
+            else:
+                r = self._row_of(p)
+                if r:
+                    r["state"] = "skip"
+                    r["text"] = tr("跳过：%s") % os.path.basename(p)
+        self._refresh()
+        self.btn_go.configure(state="disabled")
+        self.btn_stop.configure(state="normal")
+        self._say(tr("排了 %d 个，正在转 %dK —— 原文件不动，转好会写在这里") % (self.n_todo, self.kbps))
+        self.app.log(tr("批量转码：%d 个文件 → %dK MP3（%s）")
+                     % (self.n_todo, self.kbps, out_dir or tr("源文件旁边")))
+
+    def stop(self):
+        self.tc.stop()
+        self.btn_go.configure(state="normal")
+        self.btn_stop.configure(state="disabled")
+        self._say(tr("已停止（已经写好的文件保留，半截的临时文件会删掉）"))
+        self.app.log(tr("批量转码已停止"))
+
+    def _on_prep(self, ratio):
+        try:
+            self.bar.set(float(ratio) * 0.15)
+        except Exception:
+            pass
+        self._say(tr("第一次用：正在把内置的转码组件解出来 %d%%") % int(float(ratio) * 100))
+
+    def _on_start(self, src, _dst):
+        r = self._row_of(src)
+        if r:
+            r["state"] = "run"
+            r["text"] = tr("正在转：%s") % os.path.basename(src)
+            self._refresh()
+
+    def _on_prog(self, _src, ratio, cur, total):
+        try:
+            self.bar.set(max(0.0, min(1.0, float(ratio))))
+            if total:
+                self._say(tr("正在转 %d/%d 秒") % (int(cur), int(total)))
+        except Exception:
+            pass
+
+    def _on_done(self, src, dst, _keep):
+        self.n_ok += 1
+        r = self._row_of(src)
+        if r:
+            try:
+                mb = os.path.getsize(dst) / 1048576.0
+            except Exception:
+                mb = 0.0
+            r["state"] = "ok"
+            r["text"] = tr("✓ %s → %s（%.1f MB）") % (
+                os.path.basename(src), os.path.basename(dst), mb)
+        self._refresh()
+        self.app.log(tr("转好了：%s → %s") % (os.path.basename(src), dst))
+        self._maybe_finish()
+
+    def _on_fail(self, src, err):
+        self.n_fail += 1
+        r = self._row_of(src)
+        if r:
+            r["state"] = "bad"
+            r["text"] = tr("✗ %s：%s") % (os.path.basename(src), err)
+        self._refresh()
+        self.app.log(tr("没转成：%s（%s）") % (os.path.basename(src), err))
+        self._maybe_finish()
+
+    def _maybe_finish(self):
+        if self.n_ok + self.n_fail < self.n_todo:
+            return
+        self.bar.set(1 if not self.n_fail else self.bar)
+        self.btn_go.configure(state="normal")
+        self.btn_stop.configure(state="disabled")
+        self._say(tr("完成：成功 %d 个，失败 %d 个（原文件都还在）") % (self.n_ok, self.n_fail))
+        self.app.log(tr("批量转码结束：成功 %d，失败 %d") % (self.n_ok, self.n_fail))
+
+    def close(self):
+        try:
+            self.tc.stop()
+        except Exception:
+            pass
+        try:
+            self.destroy()
+        except Exception:
+            pass
+
+
+class PlayerWindow(tk.Toplevel):
+    """本地播放：下载完当场听一下对不对
+
+    播放靠 Windows 自带的 MCI（engine/player.py 里有实测记录）：
+    MP3 / WAV 直开秒播，M4A 这些先用内置 ffmpeg 转一份临时 mp3（存数据目录，切歌就删）。
+
+    刻意没有十段均衡器 —— 那要 Web Audio 或实时 DSP，是网页内核的活（闲听干这个）。
+    这里要的是「点开就响、能拖能换」。
+    """
+
+    def __init__(self, app, folder=""):
+        tk.Toplevel.__init__(self, app.root)
+        self.app = app
+        self.q = app.playlist
+        self.pl = app.player
+        self.title(tr("本地播放 · 听下好的"))
+        self.configure(bg=PANEL)
+        self.transient(app.root)
+        self.resizable(False, False)
+        self._loading = False
+        self._stop = threading.Event()
+        self._drag = False
+        self._drag_r = 0.0
+        self._was = False
+        self._build()
+        self._fill_queue()
+        self._center()
+        if folder:
+            self.after(150, lambda: self.add_folder(folder))
+        self.after(400, self._tick)
+        self._restore()
+
+    # ---------- 界面 ----------
+    def _build(self):
+        wrap = tk.Frame(self, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
+        wrap.pack(fill="both", expand=True, padx=12, pady=12)
+        body = tk.Frame(wrap, bg=PANEL)
+        body.pack(fill="both", expand=True, padx=16, pady=(14, 12))
+
+        self.now = tk.Label(body, text=tr("还没有在放"), bg=PANEL, fg=CYAN,
+                            font=FONT_T, anchor="w", justify="left", wraplength=540)
+        self.now.pack(fill="x")
+        self.sub = tk.Label(body, text=tr("点下面的「听下载目录」，或者把文件加进来"),
+                            bg=PANEL, fg=MUTED, font=FONT_S, anchor="w",
+                            justify="left", wraplength=540)
+        self.sub.pack(fill="x", pady=(4, 0))
+
+        self.sk = tk.Canvas(body, bg=PANEL2, height=24, highlightthickness=0, bd=0)
+        self.sk.pack(fill="x", pady=(12, 2))
+        self.sk.bind("<Configure>", lambda e: self._draw_seek())
+        self.sk.bind("<Button-1>", self._seek_press)
+        self.sk.bind("<B1-Motion>", self._seek_drag)
+        self.sk.bind("<ButtonRelease-1>", self._seek_release)
+
+        self.time = tk.Label(body, text="0:00 / 0:00", bg=PANEL, fg=MUTED, font=MONO)
+        self.time.pack(anchor="w")
+
+        ctl = tk.Frame(body, bg=PANEL)
+        ctl.pack(fill="x", pady=(8, 0))
+        self.app._btn(ctl, tr("上一首"), self.prev, "normal").pack(side="left")
+        self.btn_play = self.app._btn(ctl, tr("播放"), self.toggle, "go")
+        self.btn_play.pack(side="left", padx=6)
+        self.btn_play.configure(width=6)
+        self.app._btn(ctl, tr("下一首"), self.next, "normal").pack(side="left")
+        self.btn_loop = self.app._btn(ctl, "", self.cycle_loop, "ghost")
+        self.btn_loop.pack(side="left", padx=(12, 0))
+        self.btn_shuf = self.app._btn(ctl, "", self.toggle_shuffle, "ghost")
+        self.btn_shuf.pack(side="left", padx=(6, 0))
+
+        vol = tk.Frame(body, bg=PANEL)
+        vol.pack(fill="x", pady=(10, 0))
+        tk.Label(vol, text=tr("音量"), bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left")
+        self.vol = tk.Scale(vol, from_=0, to=100, orient="horizontal", showvalue=0,
+                            length=150, bg=PANEL, fg=FG, troughcolor=PANEL2,
+                            activebackground=CYAN, highlightthickness=0, bd=0,
+                            sliderrelief="flat", sliderlength=14, width=8,
+                            command=self._on_vol)
+        self.vol.set(80)
+        self.vol.pack(side="left", padx=8)
+        self.status = tk.Label(vol, text="", bg=PANEL, fg=MUTED, font=FONT_S)
+        self.status.pack(side="left", padx=8)
+
+        box = tk.Frame(body, bg=PANEL2, highlightthickness=1, highlightbackground=LINE)
+        box.pack(fill="both", expand=True, pady=(10, 8))
+        self.lb = tk.Listbox(box, height=7, bg=PANEL2, fg=FG, selectbackground=BTN,
+                             selectforeground=FG, bd=0, highlightthickness=0,
+                             activestyle="none", font=FONT_S)
+        sb = ttk.Scrollbar(box, command=self.lb.yview, style="Dark.Vertical.TScrollbar")
+        self.lb.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.lb.pack(side="left", fill="both", expand=True, padx=(6, 0), pady=4)
+        self.lb.bind("<Double-Button-1>", self._pick)
+
+        row = tk.Frame(body, bg=PANEL)
+        row.pack(fill="x")
+        self.app._btn(row, tr("听下载目录"), self.from_download_dir, "primary").pack(side="left")
+        self.app._btn(row, tr("加入文件"), self.add_files, "normal").pack(side="left", padx=6)
+        self.app._btn(row, tr("加入文件夹"), self.add_folder_pick, "normal").pack(side="left")
+        self.app._btn(row, tr("清空队列"), self.clear, "ghost").pack(side="left", padx=6)
+        self.cnt = tk.Label(row, text="", bg=PANEL, fg=MUTED, font=FONT_S)
+        self.cnt.pack(side="right")
+        self._paint_loop()
+
+    def _center(self):
+        try:
+            self.update_idletasks()
+            w = max(620, self.winfo_reqwidth())
+            h = self.winfo_reqheight()
+            sw, sh = self.winfo_screenwidth(), self.winfo_screenheight()
+            self.geometry("%dx%d+%d+%d" % (w, h, max(20, (sw - w) // 2),
+                                           max(30, (sh - h) // 3)))
+        except Exception:
+            self.geometry("660x560+220+150")
+
+    def _restore(self):
+        """换主题 / 换语言会把窗口重画一遍；正在放的那首别因为画一遍就断了"""
+        try:
+            if not self.pl.path:
+                return
+            self.now.configure(text=os.path.basename(self.pl.path))
+            self.sub.configure(text=os.path.dirname(self.pl.path))
+            self.btn_play.configure(text=tr("暂停") if self.pl.is_playing() else tr("播放"))
+            self.time.configure(text="%s / %s" % (_mmss(self.pl.position() / 1000.0),
+                                                 _mmss(self.pl.duration() / 1000.0)))
+            self._mark()
+            self._draw_seek()
+        except Exception:
+            pass
+
+    # ---------- 画 ----------
+    def _draw_seek(self):
+        try:
+            w = max(40, self.sk.winfo_width())
+            h = max(20, self.sk.winfo_height())
+            self.sk.delete("all")
+            mid = h // 2
+            self.sk.create_line(3, mid, w - 3, mid, fill=LINE, width=4, capstyle="round")
+            dur = self.pl.duration()
+            r = self._drag_r if self._drag else ((self.pl.position() / float(dur)) if dur else 0.0)
+            r = max(0.0, min(1.0, r))
+            x = 3 + (w - 6) * r
+            self.sk.create_line(3, mid, x, mid, fill=CYAN, width=4, capstyle="round")
+            self.sk.create_oval(x - 5, mid - 5, x + 5, mid + 5, fill=CYAN, outline="")
+        except Exception:
+            pass
+
+    def _seek_press(self, ev):
+        try:
+            self._drag = True
+            self._drag_r = max(0.0, min(1.0, (ev.x - 3) / float(max(1, self.sk.winfo_width() - 6))))
+            self._draw_seek()
+        except Exception:
+            pass
+
+    def _seek_drag(self, ev):
+        if not self._drag:
+            return
+        try:
+            self._drag_r = max(0.0, min(1.0, (ev.x - 3) / float(max(1, self.sk.winfo_width() - 6))))
+            self._draw_seek()
+        except Exception:
+            pass
+
+    def _seek_release(self, _ev):
+        if not self._drag:
+            return
+        self._drag = False
+        try:
+            dur = self.pl.duration()
+            if dur:
+                self.pl.seek(int(dur * self._drag_r))
+                # 拖完接着放：MCI 在 seek 之后要重新 play 才会出声
+                if self._was:
+                    self.pl.play()
+            self._draw_seek()
+        except Exception:
+            pass
+
+    def _paint_loop(self):
+        txt = {"all": tr("循环：列表"), "one": tr("循环：单曲"),
+               "off": tr("循环：关")}.get(self.q.loop, tr("循环：列表"))
+        sh = tr("随机：开") if self.q.shuffle else tr("随机：关")
+        try:
+            self.btn_loop.configure(text=txt)
+            self.btn_shuf.configure(text=sh)
+        except Exception:
+            pass
+
+    def _fill_queue(self):
+        try:
+            self.lb.delete(0, "end")
+            for i, p in enumerate(self.q.items):
+                self.lb.insert("end", "%02d · %s" % (i + 1, os.path.basename(p)))
+            self.cnt.configure(text=(tr("队列 %d 首") % len(self.q.items))
+                               if self.q.items else tr("队列是空的"))
+            self._mark()
+        except Exception:
+            pass
+
+    def _mark(self):
+        try:
+            self.lb.selection_clear(0, "end")
+            i = self.q.index()
+            if 0 <= i < len(self.q.items):
+                self.lb.selection_set(i)
+                self.lb.see(i)
+        except Exception:
+            pass
+
+    # ---------- 队列 ----------
+    def add_files(self):
+        types = [(tr("音频"), "*.mp3 *.m4a *.m4b *.aac *.wav *.flac *.ogg *.opus *.wma"),
+                 (tr("全部文件"), "*.*")]
+        try:
+            sel = filedialog.askopenfilenames(parent=self, title=tr("选要听的文件"),
+                                              filetypes=types)
+        except Exception:
+            sel = []
+        if sel:
+            n = self.q.add(list(sel))
+            self._fill_queue()
+            self._say(tr("加了 %d 首") % n)
+
+    def add_folder_pick(self):
+        try:
+            d = filedialog.askdirectory(parent=self, title=tr("选一个文件夹"))
+        except Exception:
+            d = ""
+        if d:
+            self.add_folder(d)
+
+    def add_folder(self, folder):
+        got = pl.list_audio(folder)
+        if not got:
+            self._say(tr("这个文件夹里没有音频"))
+            return
+        n = self.q.add(got)
+        self._fill_queue()
+        self._say(tr("整夹入队：%d 首") % n)
+
+    def from_download_dir(self):
+        d = ""
+        try:
+            d = (self.app.dir_var.get() or "").strip() or self.app.download_dir
+        except Exception:
+            d = getattr(self.app, "download_dir", "")
+        if not d or not os.path.isdir(d):
+            self._say(tr("下载目录还不存在，先下一两个就有了"))
+            return
+        self.add_folder(d)
+
+    def clear(self):
+        self.pl.close()
+        self.q.clear()
+        self._fill_queue()
+        self._ready_ui("")
+        self._say("")
+
+    def _pick(self, _ev=None):
+        try:
+            sel = self.lb.curselection()
+            if sel:
+                self.play_at(int(sel[0]))
+        except Exception:
+            pass
+
+    # ---------- 播 ----------
+    def _say(self, text, color=None):
+        try:
+            self.status.configure(text=text, fg=color or MUTED)
+        except Exception:
+            pass
+
+    def _ready_ui(self, note):
+        try:
+            self.now.configure(text=os.path.basename(self.q.current()) or tr("还没有在放"))
+            self.sub.configure(text=os.path.dirname(self.q.current()) or "")
+            self.btn_play.configure(text=tr("暂停") if self.pl.is_playing() else tr("播放"))
+            self.time.configure(text="0:00 / %s" % _mmss(self.pl.duration() / 1000.0))
+            self._draw_seek()
+        except Exception:
+            pass
+
+    def play_at(self, i):
+        if not self.q.goto(i):
+            return
+        self._load(self.q.current())
+
+    def _load(self, path):
+        if not path:
+            return
+        self._loading = True
+        try:
+            self._stop.set()
+        except Exception:
+            pass
+        self._stop = threading.Event()
+        stop = self._stop
+        try:
+            self.now.configure(text=os.path.basename(path))
+            self.sub.configure(text=os.path.dirname(path))
+        except Exception:
+            pass
+        self._say(tr("正在准备…（M4A 这类要先用内置 ffmpeg 转一份临时文件）"))
+        self._mark()
+
+        def work():
+            ok, note = self.pl.prepare(path, stop=stop)
+            try:
+                self.app.ui(lambda: self._ready(ok, note, path, stop))
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _ready(self, ok, note, path, stop):
+        if stop is not self._stop:
+            return                      # 已经切到别的了，这条结果作废
+        self._loading = False
+        if not ok:
+            self._say(tr("播不了：%s") % note, RED)
+            self.app.log(tr("本地播放没成功：%s（%s）") % (os.path.basename(path), note))
+            return
+        self.pl.play()
+        self._was = True
+        self.btn_play.configure(text=tr("暂停"))
+        self.sub.configure(text=os.path.dirname(path))
+        self._say(note or tr("正在播放"), GREEN if not note else MUTED)
+        self.time.configure(text="0:00 / %s" % _mmss(self.pl.duration() / 1000.0))
+        self._draw_seek()
+
+    def toggle(self):
+        if self._loading:
+            return
+        if not self.pl.path:
+            if len(self.q):
+                self.play_at(self.q.index() if self.q.index() >= 0 else 0)
+            return
+        if self.pl.is_playing():
+            self.pl.pause()
+            self.btn_play.configure(text=tr("播放"))
+        else:
+            self.pl.play()
+            self.btn_play.configure(text=tr("暂停"))
+        self._was = self.pl.is_playing()
+
+    def next(self):
+        nxt = self.q.next(auto=False)
+        if nxt:
+            self._load(nxt)
+        else:
+            self._say(tr("队列是空的"))
+
+    def prev(self):
+        p = self.q.prev()
+        if p:
+            self._load(p)
+        else:
+            self._say(tr("队列是空的"))
+
+    def cycle_loop(self):
+        self.q.cycle_loop()
+        self._paint_loop()
+        self._say({"all": tr("放完整个队列再从头"),
+                   "one": tr("这首放完重复这首"),
+                   "off": tr("放完这首就停")}.get(self.q.loop, ""))
+
+    def toggle_shuffle(self):
+        self.q.set_shuffle(not self.q.shuffle)
+        self._paint_loop()
+        self._say(tr("随机开了：下一首随机挑") if self.q.shuffle else tr("随机关了：按顺序放"))
+
+    def _on_vol(self, val):
+        try:
+            self.pl.set_volume(int(float(val)))
+        except Exception:
+            pass
+
+    def _tick(self):
+        if not self.winfo_exists():
+            return
+        try:
+            dur = self.pl.duration()
+            pos = self.pl.position() if dur else 0
+            self.time.configure(text="%s / %s" % (_mmss(pos / 1000.0), _mmss(dur / 1000.0)))
+            if not self._drag:
+                self._draw_seek()
+            playing = self.pl.is_playing()
+            want = tr("暂停") if playing else tr("播放")
+            if str(self.btn_play.cget("text")) != want:
+                self.btn_play.configure(text=want)
+            if (self._was and not playing and not self._loading
+                    and dur and pos >= dur - 500):
+                self._was = False
+                nxt = self.q.next(auto=True)
+                if nxt:
+                    self._load(nxt)
+                else:
+                    self._say(tr("放完了"))
+            self._was = playing
+        except Exception:
+            pass
+        try:
+            self.after(400, self._tick)
+        except Exception:
+            pass
+
+    def close(self):
+        try:
+            self._stop.set()
+        except Exception:
+            pass
+        try:
+            self.pl.close()
+        except Exception:
+            pass
+        try:
+            self.destroy()
+        except Exception:
+            pass
+
+
 class Bar(tk.Frame):
     """自绘进度条。ttk 的进度条在暗色主题下会露出白底，很扎眼"""
 
@@ -2270,6 +3071,10 @@ class App:
         self.failq = FailQueue()
         self.hist = History()
         self.watch = Watch()               # 追更：每条列表查到哪天了
+        # 本地播放：MCI 播，临时 mp3 落在数据目录的 _play 里，切歌/退出就删
+        self.player = pl.Player(tmp_dir=os.path.join(data_dir(), "_play"),
+                                ffmpeg_getter=lambda: (codec.find() or ""))
+        self.playlist = pl.Playlist()
         self.browser = None
         self.cdp = None
         self.collector = None
@@ -2557,7 +3362,8 @@ class App:
         # 子窗还是旧配色，先记下哪些开着，重画完再按新配色开回来
         opened = []
         for attr in ("_vault_win", "_work_win", "_about_win", "_disc_win",
-                     "_hist_win", "_codec_win", "_login_win"):
+                     "_hist_win", "_codec_win", "_login_win",
+                     "_trans_win", "_play_win"):
             w = getattr(self, attr, None)
             try:
                 if w is not None and w.winfo_exists():
@@ -2626,7 +3432,8 @@ class App:
         for attr in opened:
             fn = {"_vault_win": self.open_vault, "_work_win": self.open_works,
                   "_about_win": self.open_about, "_disc_win": self.open_disclaimer,
-                  "_hist_win": self.open_history, "_codec_win": self.open_codec}.get(attr)
+                  "_hist_win": self.open_history, "_codec_win": self.open_codec,
+                  "_trans_win": self.open_transcode, "_play_win": self.open_player}.get(attr)
             try:
                 if fn:
                     fn()
@@ -3075,6 +3882,20 @@ class App:
         self.prog.pack(side="left", padx=10)
         self.prog_lbl = tk.Label(r4, text="", bg=PANEL, fg=MUTED, font=FONT_S)
         self.prog_lbl.pack(side="left")
+
+        # ---------- ③ 本地文件：转码 / 播放 ----------
+        # 这两件事跟内容源无关（本地任何文件都能用），所以单独一小卡。
+        # 不往顶栏挤 —— 顶栏多一个按钮，最左边那个就会被压成一条缝（2.7.1 踩过一次）。
+        card2b, body2b, head2b = self._card(root, tr("③ 本地文件 · 转码与播放"))
+        card2b.pack(fill="x", padx=16, pady=(0, 8))
+        self._btn(head2b, tr("打开播放器"), self.open_player, "ghost").pack(side="right")
+        self._btn(head2b, tr("批量转码"), self.open_transcode, "ghost").pack(
+            side="right", padx=(0, 6))
+        tk.Label(body2b,
+                 text=tr("转码：M4A / MP4 / FLAC 压成 MP3（64K 起，原文件一个都不删）；"
+                         "播放：下好的直接听。都在本机做，不联网。"),
+                 bg=PANEL, fg=MUTED, font=FONT_S, anchor="w", justify="left",
+                 wraplength=760).pack(fill="x")
 
         # ---------- 日志 ----------
         card3, body3, head3 = self._card(root, tr("运行日志"))
@@ -5130,6 +5951,32 @@ class App:
             pass
         self._work_win = WorkWindow(self)
 
+    def open_transcode(self):
+        """批量转码窗：把本地已有的压成 MP3（跟下载时的转码共用一套队列）"""
+        try:
+            w = getattr(self, "_trans_win", None)
+            if w is not None and w.winfo_exists():
+                w.lift()
+                w.focus_force()
+                return
+        except Exception:
+            pass
+        self._trans_win = TranscodeWindow(self)
+
+    def open_player(self, folder=""):
+        """本地播放窗：单例；已经开着就抬起来（切主题重画后也走这儿）"""
+        try:
+            w = getattr(self, "_play_win", None)
+            if w is not None and w.winfo_exists():
+                w.lift()
+                w.focus_force()
+                if folder:
+                    w.add_folder(folder)
+                return
+        except Exception:
+            pass
+        self._play_win = PlayerWindow(self, folder)
+
     def open_history(self):
         try:
             w = getattr(self, "_hist_win", None)
@@ -6326,6 +7173,12 @@ class App:
                 self.transcoder.stop()
             except Exception:
                 pass
+            # 播放：停掉 MCI、删掉临时 mp3（下次异常退出的残留也一起扫掉）
+            try:
+                self.player.close()
+                self.player.sweep()
+            except Exception:
+                pass
             # 先把登录态另存一份，再优雅关闭浏览器（强杀会导致 cookie 不落盘）
             try:
                 if self.cdp and self.browser and self.browser.alive():
@@ -6674,6 +7527,48 @@ def _selfcheck():
             shutil.rmtree(_td2, ignore_errors=True)
     except Exception as e:
         out.append("tags 失败 %s: %s" % (type(e).__name__, e))
+
+    # ④g 本地播放：造 2 秒正弦波 → MCI 打开 → 播 0.4 秒 → 位置真的在走
+    try:
+        from engine import player as _pl2
+        if not _pl2.available():
+            out.append("play 跳过：这台机器没有 MCI")
+        else:
+            import subprocess as _sp2
+            import tempfile as _tf3
+            import time as _t2
+            _ff2 = None
+            try:
+                from engine import codec as _cd3
+                _ff2 = _cd3.find()
+            except Exception:
+                _ff2 = None
+            _td3 = _tf3.mkdtemp(prefix="play_")
+            _wav = os.path.join(_td3, "tone.wav")
+            if _ff2:
+                _sp2.run([_ff2, "-hide_banner", "-y", "-f", "lavfi", "-i",
+                          "sine=f=440:d=2", "-c:a", "pcm_s16le", _wav],
+                         stdout=_sp2.DEVNULL, stderr=_sp2.DEVNULL, timeout=60)
+            _p = _pl2.Player(tmp_dir=_td3, ffmpeg_getter=lambda: _ff2 or "")
+            try:
+                _okp, _notep = _p.prepare(_wav)
+                if not _okp:
+                    out.append("play 没播成：%s" % _notep)
+                else:
+                    _p.play()
+                    _t2.sleep(0.4)
+                    _pos, _dur = _p.position(), _p.duration()
+                    _p.close()
+                    out.append("play ok：%d ms / 播到 %d ms" % (_dur, _pos))
+            finally:
+                try:
+                    _p.close()
+                    _p.sweep()
+                except Exception:
+                    pass
+            shutil.rmtree(_td3, ignore_errors=True)
+    except Exception as e:
+        out.append("play 失败 %s: %s" % (type(e).__name__, e))
 
     # ④ tkinter 能不能建根
     try:
