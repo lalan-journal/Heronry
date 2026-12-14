@@ -3305,16 +3305,19 @@ class HealthWindow(tk.Toplevel):
                                                 padx=8, ipady=4)
         self.app._btn(r1, tr("选择…"), self.pick, "ghost").pack(side="left")
 
-        self.txt = tk.Text(body, height=13, bg=PANEL2, fg=FG, relief="flat", bd=0,
-                           font=MONO, wrap="none", state="disabled", padx=8, pady=6,
-                           highlightthickness=1, highlightbackground=LINE)
-        sbv = ttk.Scrollbar(body, command=self.txt.yview,
-                            style="Dark.Vertical.TScrollbar")
-        self.txt.configure(yscrollcommand=sbv.set)
+        # Text 与滚动条的爹必须是 box：以前用 pack(in_=box) 交叉管理，
+        # 控件实际仍挂在 body 上、被后建的 box 整块盖住 —— 报告区一片空白，
+        # 界面上只看到「体检完了：N 处」，正文怎么也刷不出来。
         box = tk.Frame(body, bg=PANEL)
         box.pack(fill="both", expand=True, pady=(8, 0))
-        sbv.pack(in_=box, side="right", fill="y")
-        self.txt.pack(in_=box, side="left", fill="both", expand=True)
+        self.txt = tk.Text(box, height=13, bg=PANEL2, fg=FG, relief="flat", bd=0,
+                           font=MONO, wrap="none", state="disabled", padx=8, pady=6,
+                           highlightthickness=1, highlightbackground=LINE)
+        sbv = ttk.Scrollbar(box, command=self.txt.yview,
+                            style="Dark.Vertical.TScrollbar")
+        self.txt.configure(yscrollcommand=sbv.set)
+        sbv.pack(side="right", fill="y")
+        self.txt.pack(side="left", fill="both", expand=True)
 
         r4 = tk.Frame(body, bg=PANEL)
         r4.pack(fill="x", pady=(12, 0))
