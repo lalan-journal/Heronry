@@ -221,8 +221,8 @@ _OPENER = None
 def http_json(url, timeout=5):
     """读 CDP 的 /json/* 接口。
 
-    注意：这里必须绕过系统代理。本机开着 HTTP_PROXY=http://127.0.0.1:14043 时，
-    urllib 会把 http://127.0.0.1:9411/... 这种回环请求也丢给代理，
+    注意：这里必须绕过系统代理。系统里设了 HTTP_PROXY（本地代理很常见）时，
+    urllib 会把连本机调试端口的回环请求也丢给代理，
     结果每个探测都要白等超时——启动浏览器因此慢到 50 多秒。
     """
     global _OPENER
