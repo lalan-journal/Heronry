@@ -1212,3 +1212,153 @@ _EN_270B = {
     "● 公开接口 · 登录可选": "● Public API · login optional",
 }
 EN.update(_EN_270B)
+
+# ---------- 2.7.1：数据目录、抖音登录、标签写清「抖音」 ----------
+_EN_271 = {
+    "抖音账号库": "Douyin vault",
+    "抖音账号库 · %s": "Douyin vault · %s",
+    "抖音作品库": "Douyin works",
+    "抖音作品库 · %s": "Douyin works · %s",
+    "登录抖音": "Sign in to Douyin",
+    "登录抖音（已记住）": "Sign in to Douyin (remembered)",
+    "抖音已登录": "Douyin signed in",
+    "抖音未登录": "Douyin not signed in",
+    "登录失败：%s": "Sign-in failed: %s",
+    "正在跑别的任务，等它跑完再登录":
+        "Another task is running — sign in once it finishes",
+    "抖音已经登录了，可以直接开始": "Douyin is already signed in — go ahead",
+    "打开专用浏览器，请在窗口里扫码登录抖音（只需一次）":
+        "Opening the dedicated browser — scan the QR code there to sign in "
+        "to Douyin (only once)",
+    "抖音已登录，状态存在本机，下次不用再扫":
+        "Signed in to Douyin; the session stays on this machine, no re-scan next time",
+    "这次没登上；点「开始」时会再等你一次":
+        "Not signed in this time; Start will wait for the scan again",
+}
+EN.update(_EN_271)
+
+# ---------- 2.7.1 第二批：帮助正文 / 关于窗（原文有改动，整段重译） ----------
+_EN_271B = {
+    "⓪ 先选内容源（① 卡片最上面两个按钮）\n"
+    "   · 抖音 · 视频 / 图文：走浏览器采集，要扫一次码登录；\n"
+    "   · 喜马拉雅 · 播客音频：只读专辑自己的公开 RSS，不用浏览器、不用登录、不碰付费墙；\n"
+    "     免费播客有 Feed，会员 / 付费专辑服务端直接返回空，本来就抓不到。\n"
+    "   · 音频默认原样存成 M4A（手机、电脑、剪辑软件都能直接放），不转码，不损失音质；\n"
+    "     要 MP3 就在「下载格式」里挑 128K / 192K / 320K —— 转码在本机做，会多花点时间，\n"
+    "     进度就显示在下拉框右边那行；不挑就一直存原样，谁也不多等。\n\n"
+    "① 添加要备份的账号（可以加很多个）\n"
+    "   · 直接打 Douyin 号（如 91718726759）或昵称 → 点「添加」，程序自己去搜；\n"
+    "     搜到多个同名账号会弹窗让你选，绝不替你猜。\n"
+    "   · 也可以粘主页链接或分享文案。\n"
+    "   · 一次要加好几个：用逗号或换行隔开，粘一次、点一次「添加」就全进来了。\n"
+    "   · 列表里点一下 →「删除选中」删掉；「清空列表」全部清掉。\n"
+    "   · 列表自动保存，下次打开还在。\n\n"
+    "② 设置下载范围\n"
+    "   · 日期留空 = 不限；点「全部」自动填成作品的真实范围\n"
+    "   · 类型：视频+图文 / 只要视频 / 只要图文\n"
+    "   · 按月分文件夹：作品多的号建议勾上\n"
+    "   · 节奏：保守最不容易被限速，标准是推荐的\n\n"
+    "③ 点「全部采集并下载」\n"
+    "   · 会按列表顺序，一个号一个号采集 + 下载；\n"
+    "   · 第一次要在专用浏览器窗口里扫码登录一次（抖音不登录只放最新约 35 条，\n"
+    "     登了才会一路往下翻；① 区「内容源」右边那个「登录抖音」可以随时先登好），\n"
+    "   · 每个号单独一个文件夹，文件名是「日期_描述_编号」；\n"
+    "   · 下过的会记住，重复跑也不会重复下；\n"
+    "   · 采完会跟主页上的作品数对一下，差得多的自动再采一遍；\n"
+    "     下载失败的也会自动重试一次，两次都不行的才留给你点「重试失败项」。\n\n"
+    "说明：\n"
+    "· 语言和深浅色直接点右上角那两个按钮。\n"
+    "· 抖音源平时不联网，不经过任何服务器，不上传任何数据；\n"
+    "  喜马拉雅源要联网：连 ximalaya.com 读专辑的公开 RSS、连 xmcdn.com 取音频；\n"
+    "  「检查更新」是唯一一次主动去 api.github.com 的请求，不带标识、不传内容。\n"
+    "· 采集时别在那个浏览器窗口里手动滚动，会打断它。\n"
+    "· 一次下太多（几百个）可能被 Douyin 限速，歇几分钟点「重试失败项」。":
+        "⓪ Pick a source first (the two big buttons at the top of card ①)\n"
+        "   · Douyin · videos / image posts: read through a browser, one QR sign-in;\n"
+        "   · Ximalaya · podcast audio: reads the album's own public RSS — no browser, no sign-in,\n"
+        "     no paywall to touch; free podcasts have a feed, member / paid albums come back empty.\n"
+        "   · Audio is kept as M4A by default (phones, PCs and editors all play it), no conversion,\n"
+        "     no quality loss; want MP3? pick 128K / 192K / 320K under Download format — the\n"
+        "     conversion runs on your machine and takes longer; progress shows right of the drop-down.\n\n"
+        "① Add the accounts to back up (as many as you like)\n"
+        "   · Type a Douyin ID (e.g. 91718726759) or nickname → Add, it looks it up itself;\n"
+        "     if several accounts share a name it asks you to pick — it never guesses.\n"
+        "   · You can also paste a profile link or a share message.\n"
+        "   · Several at once: separate with commas or newlines, paste once and press Add.\n"
+        "   · Click a row, then Remove selected; Clear list empties it.\n"
+        "   · The list is saved automatically and comes back next launch.\n\n"
+        "② Set the range\n"
+        "   · Empty dates = everything; All fills in the real range\n"
+        "   · Type: videos + posts / videos only / posts only\n"
+        "   · Monthly folders: worth it for accounts with many posts\n"
+        "   · Pace: Conservative is least likely to hit rate limits, Standard is recommended\n\n"
+        "③ Press Collect and download all\n"
+        "   · goes through the list in order, one account at a time;\n"
+        "   · the first run needs one QR sign-in in a dedicated browser window (while signed out\n"
+        "     Douyin only exposes about the latest 35 items; signing in lets it keep scrolling;\n"
+        "     the Sign in to Douyin button beside the source buttons does it ahead of time).\n"
+        "   · one folder per account, files named date_description_id;\n"
+        "   · finished items are remembered, so re-running never re-downloads;\n"
+        "   · afterwards it compares against the profile count and re-collects if it came up short;\n"
+        "     failed downloads are retried once, then left for Retry failed.\n\n"
+        "Notes:\n"
+        "· Language and theme are the two buttons in the top right.\n"
+        "· The Douyin source stays offline while working: no server in between, nothing uploaded;\n"
+        "  Ximalaya needs the network: ximalaya.com for the album's public RSS, xmcdn.com for audio;\n"
+        "  Check for updates is the only request to api.github.com — no identifiers, no content.\n"
+        "· Do not scroll in that browser window while it is collecting — it breaks the scroll.\n"
+        "· Hundreds at once may get you rate-limited by Douyin; wait a few minutes, press Retry failed.",
+    "④ 转码 / 封面标签 / 查更新 / B 站登录\n"
+    "   · 下载格式（就是右边带 ▾ 那个，点开挑）：原样保存 或 MP3 128K / 192K / 320K。\n"
+    "     转码在本机做，进度与「后面还有几个」写在下拉框右边；\n"
+    "     第一次会先把内置的 ffmpeg 解出来。\n"
+    "   · 写入封面与标签：标题、作者、专辑、封面写进文件本身 ——\n"
+    "     不然车机、手机播客 App 里只显示「未知艺术家」。只改文件头，不重新编码。\n"
+    "   · 查更新：喜马拉雅和 B 站可以直接查，第一次只记进度，以后只报新增；\n"
+    "     抖音要看有没有新的得连着浏览器滑一遍，所以直接点下载就行（只下新的）。\n"
+    "   · B 站登录（可选）：右上角「登录 B站」，用你自己的 Edge 扫码。\n"
+    "     登录后能下 1080P / 4K（画面声音分开下、下完自动合成），\n"
+    "     也能贴收藏夹 / 稍后再看链接整夹导入；不登录照样能下 720P。\n"
+    "     凭据用 Windows 自带的 DPAPI 加密存在本机，不上传、不联网；点一下就能退出。":
+        "④ Conversion / cover art and tags / update check / Bilibili sign-in\n"
+        "   · Download format (the one with ▾ — click it to choose): keep as is, or\n"
+        "     MP3 128K / 192K / 320K. Conversion runs on your machine; progress and the remaining\n"
+        "     count show to its right; the first conversion unpacks the bundled ffmpeg.\n"
+        "   · Write cover art and tags: title, artist, album and cover go into the file itself —\n"
+        "     otherwise car stereos and podcast apps show Unknown artist. Header only, no re-encoding.\n"
+        "   · Check for updates: Ximalaya and Bilibili can be checked directly; the first check only\n"
+        "     records where it got to, later ones report just what is new. Douyin would need a browser\n"
+        "     scroll to see new items, so just download normally (it only fetches what is new).\n"
+        "   · Bilibili sign-in (optional): Sign in to Bilibili at the top right, scan with your Edge.\n"
+        "     Signed in you get 1080P / 4K (video and audio fetched separately, merged afterwards),\n"
+        "     and favourites / Watch later links import as a whole list; 720P works signed out.\n"
+        "     Credentials are encrypted with the built-in Windows DPAPI and stay on this machine;\n"
+        "     one click signs out.",
+    "⑤ 数据放在哪儿（桌面不会被弄乱）\n"
+    "   · 记录、设置、日志、登录态都在 %LOCALAPPDATA%\\Heronry 这一个文件夹里；\n"
+    "     exe 放桌面也只是桌面多一个图标。资源管理器地址栏粘 %LOCALAPPDATA% 就能找到。\n"
+    "   · 想整个带走（U 盘）：在 exe 旁边放一个空文件 portable.txt（或 便携.txt），\n"
+    "     数据就收在 exe 旁边的「Heronry数据」文件夹里，拷这一个文件夹就全带走。\n"
+    "   · 老版本升级上来：以前散在 exe 旁边的记录、登录态、组件，\n"
+    "     第一次运行会自动搬进数据目录，不用手动搬，也不会重下。":
+        "⑤ Where the data lives (your desktop stays clean)\n"
+        "   · Records, settings, logs and sign-in state live in one folder, %LOCALAPPDATA%\\Heronry;\n"
+        "     putting the exe on the desktop adds just one icon. Paste %LOCALAPPDATA% into Explorer\n"
+        "     to find it.\n"
+        "   · To carry everything (USB stick): drop an empty portable.txt (or 便携.txt) next to the\n"
+        "     exe and the data goes into a Heronry数据 folder beside it — copy that one folder.\n"
+        "   · Upgrading from an older version: whatever used to sit next to the exe (records, sign-in\n"
+        "     state, the codec) is moved into the data folder on first run. Nothing to do by hand,\n"
+        "     nothing gets downloaded twice.",
+    "抖音登录办一次就行：不登录时抖音主页只放最新约 35 条，"
+    "登录后才会一路翻下去。走专用浏览器扫码，程序不碰密码、不上传。":
+        "Douyin sign-in is a one-time thing: while signed out the profile only exposes about the\n"
+        "latest 35 items; signed in it keeps scrolling. The sign-in uses a dedicated browser\n"
+        "window — no password is touched, nothing is uploaded.",
+    "记录、设置、日志、登录态都在 %LOCALAPPDATA%\\Heronry 这一个"
+    "文件夹里，不往 exe 旁边散；想随身带就在 exe 旁边放个 portable.txt。":
+        "Records, settings, logs and sign-in state all live in one folder,\n"
+        "%LOCALAPPDATA%\\Heronry — nothing is scattered next to the exe. For a portable copy,\n"
+        "put a portable.txt beside the exe.",
+}
+EN.update(_EN_271B)
