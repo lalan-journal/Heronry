@@ -11,9 +11,15 @@ Windows 桌面工具。顶部三个按钮切内容源：
 
 - **抖音 · 视频 / 图文** —— 输入主页链接、分享文案，或者直接打 Douyin 号 / 昵称，
   程序自己去找人、翻作品、按日期范围下载
+- **单条作品** —— 粘一条作品的链接（`/video/` 或 `/note/`）就只下这一条，
+  不进账号列表、不跑批量
 - **喜马拉雅 · 播客音频** —— 贴专辑链接或专辑 ID，程序读专辑自己的公开 RSS，
   把音频原样存成 M4A。只知道名字也行：打名字点「搜名称」，程序直接列出候选
   （带集数和 ID，标 ✓ 能下 / ✗ 会员），挑一个就加进来，不开浏览器也不弹验证码
+- **任何播客的公开 RSS** —— 喜马拉雅那一栏也能贴别的节目的 feed，先真读一次，
+  读得到才加进列表；存到 `播客\节目名\`，查更新 / 账本 / 转码 / 封面标签 /
+  播放器全通用。只有网页没有对外 RSS 的（小宇宙、Apple Podcasts 页面），
+  贴网页地址会直说「不是播客 feed（没有 `<channel>`）」
 - **B站 · 视频 / 音频** —— 贴视频链接 / BV 号 / av 号 / b23.tv 短链，自动认出是
   单个、多 P 还是合集；只要声音就存 M4A（64K / 132K / 192K 三档），要画面就存
   720P 整段 mp4（自带音轨），登录一次可下 1080P / 4K（画面声音两条流，下完自动合成）。
@@ -61,11 +67,23 @@ Windows 桌面工具。顶部三个按钮切内容源：
 - B站登录（可选）：借你自己的 Edge 独立窗口扫码，程序不碰密码，只从浏览器读
   一次 cookie，用 Windows 自带的 DPAPI 加密存本机（换机器 / 换 Windows 账号都解不开）
 - 追更：B站 / 喜马拉雅卡片上点「查更新」，只报新增（列表上标 `· ↑ 3 条新`），
-  平时一个请求都不发。抖音源直说查不了（要滑主页，成本等同重下），不假装
+  平时一个请求都不发。也可以开「自动追更」：一天只查一次、到点才发，
+  有新的按当前设置下，可以顺带写开机启动项（最小化启动）。抖音源直说查不了
+  （要滑主页，成本等同重下），不假装
 - 本地播放（③ 区「打开播放器」）：下载目录整夹入队，上下首、拖进度、音量、
-  循环 / 随机；MP3 / WAV 点开就响，M4A / FLAC 先用内置 ffmpeg 转一份临时 mp3 再播
+  循环 / 随机；MP3 / WAV 点开就响，M4A / FLAC 先用内置 ffmpeg 转一份临时 mp3 再播。
+  倍速 1× / 1.25× / 1.5× / 1.75× / 2×（MCI 不能变速，换速是 atempo 预转一份），
+  续听（同一集从上次停的地方接上），勾「跳过已听」放完自动找没听完的
 - 批量转码（③ 区「批量转码」）：手上已有的 M4A / MP4 / FLAC 整夹丢进去，
   选 64K～320K，写在源文件旁边或指定目录，原文件一个都不删
+- 导出到手机 / 车机（③ 区「导出到手机」）：序号开头（`001_`）、只挑没听过的、
+  响度压到 -16 LUFS、转成 MP3，另附一份 `清单.txt`（UTF-8 BOM + CRLF，
+  Excel 直接开）。原文件不动；重名加 `(2)`，不覆盖上一版导的
+- 库体检（③ 区「库体检」）：扫 `.part`、0 字节、过小的、重复的、路径过长的，
+  只报告不动手；能自动清的只有 `.part` 与 0 字节这两种一定是废的
+- 下完顺手存：B站 CC 字幕 → 同名 `.srt`（要登录态，优先中文人工再中文 AI）、
+  抖音文案 → 同名 `.txt`、封面 → 同名 `.jpg`。都在下完那一下试一次，
+  失败只记一行日志，不影响下载
 - 界面中英双语：标题栏右上角点「EN」一键切换，按钮、日志、关于、免责、
   使用说明一起变；账号昵称和磁盘目录名这些属于你的内容原样保留
 - 深色 / 浅色两套配色，也在标题栏右上角切，切完不用重启
@@ -136,8 +154,9 @@ exe 放在只读位置时旁边写不进去，也自动回落到这儿，不报�
 - 三种情况都一样：唯一一次主动去 `api.github.com` 的请求是「检查更新」，
   请求头只带软件名和版本号
 - 「查更新」是另一回事：只有你按下时，才往 B站 / 喜马拉雅各发一次请求问
-  「内容有没有新集」，不点就一个都不发。抖音源不查（要连浏览器滑主页，
-  成本跟真下一遍差不多），界面上直说
+  「内容有没有新集」，不点就一个都不发。「自动追更」开了就是一天一轮、
+  到点才发（每个专辑 / 视频一次），关着同样一个都不发。抖音源不查
+  （要连浏览器滑主页，成本跟真下一遍差不多），界面上直说
 
 ## 跑它需要
 
@@ -171,7 +190,7 @@ python -m PyInstaller --clean --noconfirm Heronry.spec
 
 | 文件 | 大小 | 作用 |
 | --- | --- | --- |
-| `Heronry-2.8.0.exe` | 49.6 MB | 采集、下载、记账、转码、播放，全都在这里 |
+| `Heronry-2.9.0.exe` | 49.6 MB | 采集、下载、记账、转码、播放，全都在这里 |
 | （自动解出的）`codec\ffmpeg.exe` | 100.5 MB | 第一次转码时解出来，不用你下 |
 
 用法是 ② 区那一行「下载格式」：
@@ -188,6 +207,13 @@ python -m PyInstaller --clean --noconfirm Heronry.spec
 上面这套只转「这次刚下的」。手上早有一堆想一起压小，就点 ③ 区「批量转码」：
 「加入文件」/「加入文件夹」（子文件夹也翻），码率 64 / 96 / 128 / 192 / 320，
 落在源文件旁边（重名加 `(2)`）或指定目录。**原文件一个都不删** —— 转完自己看。
+那一行还有个「响度统一」勾（默认不勾）：挂 `loudnorm=I=-16:TP=-1.5:LRA=11`，
+单遍跑一遍就够 —— 两遍更准，但要整首跑两遍，批量不值。
+
+「导出到手机 / 车机」是另一件事：从下载目录挑出来，按 `001_` 序号排好、
+只挑没听过的（听过 95% 以上不算）、音量压齐、转成 MP3，落到一个文件夹里，
+另附一份 `清单.txt`（序号 / 文件名 / 时长 / 来源）。原文件一个都不动，
+重名加 `(2)`，不覆盖上一版导出的东西。
 
 解包按这个顺序找，不翻硬盘：
 
@@ -215,6 +241,18 @@ python -m PyInstaller --clean --noconfirm Heronry.spec
 临时 mp3 落在数据目录的 `_play`，切歌就删、退出就删；上次异常退出留下的，
 下次退出时一起清掉。下载文件夹里不会多东西。
 
+**倍速**（1× / 1.25× / 1.5× / 1.75× / 2×）不是「播放器调速率」——MCI 放什么
+就是什么。换速是拿内置 ffmpeg 按新速度转一份临时 mp3（`atempo`，单级够用，
+五档都在 0.5~2.0 里），再从原来的位置接上：40 分钟的播客转一份十几秒；
+切回 1× 不用转，原件本来就能直接放。位置按「内容里的时间」换算，
+1.5 倍速下播放器时间轴走得快，但记的仍是内容时间，切回去不会跳。
+
+**续听**记在数据目录的 `播放位置.json`，每条只有三个数：听到第几毫秒、
+听完没、当时的倍速。按「文件路径 + 文件大小」认这一集（哈希前 12 位）——
+文件在、大小没变就认得出；换了目录、改了名、重新下过（大小变了）就认不出，
+当新的一集从头放。宁可从头，也不把位置套到别的节目上。听到 95% 以上算听完，
+「只导没听过的」和「跳过已听」都按这个判。记的只是本地数字，不联网。
+
 一个实测踩到的坑记在这儿：**MCI 的设备别名是按线程的** —— 子线程里 `open` 的
 设备，主线程调 `status` / `play` 一律回「指定的设备未打开」。所以整条播放通道
 收在一条专用线程里排队，界面只读它每 150 ms 刷新的快照（转长音频时进度条也
@@ -235,6 +273,35 @@ ffmpeg 解出来、报版本、真转一条 MP3。发版前跑一遍，能提前
 这类打包漏模块的问题。
 
 ## 版本记录
+
+**2.9.0** · 2026-12-14
+
+- **自动追更**（② 卡右上角）：默认关。开了之后一天只查一次、到点才发
+  （每个专辑 / 视频一次），有新的按当前设置下、下过的跳过。可以顺带写
+  `HKCU\...\Run` 开机启动项，起来最小化、追更照跑；正在采集 / 下载时不插队，
+  当天跳过；同一天开机晚了（已过设定时刻）会补跑一轮
+- **播放器：续听 / 倍速 / 跳过已听**：同一集再点开从上次停的地方接上
+  （状态行写「接着上次 3:20」）；倍速 1× / 1.25× / 1.5× / 1.75× / 2×，
+  换速用 ffmpeg `atempo` 预转一份临时 mp3，位置按内容时间换算；
+  勾「跳过已听」放完自动找没听完的，队列里听过的后面带 ✓
+- **导出到手机 / 车机**（③ 卡）：`001_` 序号、只导没听过的、-16 LUFS 压齐、
+  转 MP3，另附 `清单.txt`（UTF-8 BOM + CRLF，Excel 直接开）。
+  原文件一个都不动，重名加 `(2)`
+- **响度统一**：转码窗多一个勾（默认不勾），导出窗默认勾上，
+  `loudnorm=I=-16:TP=-1.5:LRA=11` 单遍跑 —— 两遍更准但要整首跑两遍
+- **B站 CC 字幕 / 抖音文案 / 封面**：下完顺手存成同名 `.srt` / `.txt` / `.jpg`；
+  字幕要登录态，优先中文人工再中文 AI；失败只记一行日志，不影响下载
+- **抖音单条**：粘一条作品链接（`/video/`、`/note/`）就只下这一条，
+  不进账号列表、不跑批量
+- **任意播客 RSS**：喜马拉雅那一栏能贴任何公开 feed，先真读一次、
+  读得到才入列表（没有 `<channel>` 会当场说），存到 `播客\节目名\`；
+  查更新 / 账本 / 转码 / 标签 / 播放全通用
+- **库体检**（③ 卡）：扫 `.part`、0 字节、过小的（<12 KB）、重复的、
+  路径过长的（>240），只报告不动手；能自动清的只有 `.part` 与 0 字节
+- 顺手修的：「追更.json」的日期判断把「从没跑过」（记的是 0）当成「今天跑过」，
+  新装的机器永远不触发；换倍速后位置按内容时间换算，不会跳回开头
+- 计划里的另外两项：断点续传 2.6 就有（这次没重做）；B站 UP 主整号
+  按风控结论不做（签名算对了接口照样 -352）
 
 **2.8.0** · 2026-12-14
 
@@ -601,6 +668,11 @@ Three sources, switched by the buttons at the top of the window:
   (`https://www.ximalaya.com/album/<album-id>.xml`), with no login, no cookie and
   no paywall. Member and paid albums return nothing from the server, so there is
   nothing to reach in the first place
+- **Any public podcast feed** — the Ximalaya box also takes any podcast RSS.
+  It is really fetched once before being added (a web page answers with
+  "not a podcast feed: no `<channel>`" and is not added), and files go to
+  `播客\<show>\`. Check for updates, the ledger, transcoding, tags and the
+  player all work the same way
 - **Bilibili · video / audio** — paste a video link, a BV id, an av id or a
   b23.tv short link and it works out whether that is a single video, a
   multi-part upload or a whole collection. Favourites and Watch Later links
@@ -627,6 +699,33 @@ Three sources, switched by the buttons at the top of the window:
   asks whether that album or collection has anything new, marks it inline
   (`· up 3 new`) and sends nothing unless you press it. The Douyin source says
   plainly that it cannot check (that would mean scrolling the profile again)
+- **Auto-follow** (optional, off by default) — one round a day at a time you set:
+  one request per album / video, nothing in between, and nothing at all while it
+  is off. It can also write a `HKCU\...\Run` entry so the app starts minimised at
+  login and follows anyway. If the machine boots later the same day, the missed
+  round runs then; it never cuts in while a download is running
+- **Player: resume / speed / skip heard** — reopening an episode continues where
+  it stopped (`接着上次 3:20`). Speed 1× / 1.25× / 1.5× / 1.75× / 2× is done by
+  pre-rendering a temporary mp3 with ffmpeg `atempo` (MCI cannot change rate),
+  and the position is converted through content time so it never jumps.
+  Tick *Skip heard* and it walks on to the next unheard episode; heard items in
+  the queue carry a ✓. Positions live in `播放位置.json`, keyed by path + size
+  (a renamed or re-downloaded file starts over — on purpose)
+- **Export to phone / car head unit** — `001_` numbering, only unheard, loudness
+  levelled to -16 LUFS, converted to MP3, plus a `清单.txt`
+  (index / name / duration / source). Originals are never touched; an existing
+  name gets `(2)` instead of being overwritten
+- **Library check-up** — reports half-finished `.part`, 0-byte shells, files
+  under 12 KB, duplicates and over-long paths. Report only; the only two things
+  it will delete are `.part` and 0-byte files, which cannot be anything else
+- **Saved alongside** — Bilibili CC subtitles as a same-name `.srt` (needs the
+  optional sign-in; human Chinese first, then AI Chinese), Douyin captions as
+  `.txt`, cover art as `.jpg`. Each is tried once after a download and a failure
+  only writes one log line
+- **Single Douyin post** — paste one post link (`/video/` or `/note/`) and only
+  that post is fetched; it never enters the account list
+- **Loudness levelling** — `loudnorm=I=-16:TP=-1.5:LRA=11`, single pass, in both
+  Batch convert (off by default) and Export (on by default)
 - **Download history** — one ledger for all three sources: every finished
   download is recorded with its source, title, album, path, size and page
   address. Filter by source / kind / time / keyword, or switch to *By album*
@@ -648,7 +747,10 @@ app your own viewing permissions and is never sent anywhere else.
 The Ximalaya source does go online — it reads the album RSS from `ximalaya.com`
 and fetches the audio from `xmcdn.com`, both read-only, carrying no account and nothing of yours. In every
 case the only request to `api.github.com` is *Check for updates*, carrying the
-app name and version only.
+app name and version only. *Check for updates* on an album or video is a separate
+thing: it asks whether there is anything new, only when you press it. Auto-follow,
+when enabled, sends that same round once a day at the time you set; when it is
+off, nothing is sent at all.
 
 Requires Windows 10/11; Microsoft Edge is needed for the Douyin source only.
 Build with `python -m PyInstaller --clean --noconfirm Heronry.spec`.
