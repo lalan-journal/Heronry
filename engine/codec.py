@@ -36,6 +36,7 @@ import struct
 import subprocess
 import sys
 import threading
+import time
 
 from engine.store import app_dir
 
@@ -532,3 +533,74 @@ class Transcoder:
             self._q.put(None)
         except Exception:
             pass
+
+
+# ---------- 合流（B 站 1080P 以上才用得到） ----------
+def merge(video, audio, out, stop=None, ffmpeg="", timeout=1800):
+    """把分离的画面轨和声音轨合成一个 mp4，返回落盘路径；失败抛 RuntimeError
+
+    B 站 1080P 及以上给的是两条流：一条纯画面、一条纯声音，各自是能从中间
+    切片的 fMP4。两条下完必须合起来才是能播的文件 —— 这也是以前这一版
+    只做到 720P 的原因（720P 走另一条通道，给的就是整段带音轨的 mp4）。
+
+    用 -c copy：不重新编码，所以不掉画质，350 MB 的片子也就一两秒。
+    """
+    ff = ffmpeg or find()
+    if not ff:
+        raise RuntimeError("没装转码组件")
+    for p in (video, audio):
+        if not p or not os.path.isfile(p):
+            raise RuntimeError("合并的输入文件不在了")
+    if not out:
+        raise RuntimeError("没有输出路径")
+    d = os.path.dirname(out)
+    if d:
+        try:
+            os.makedirs(d, exist_ok=True)
+        except Exception:
+            pass
+    tmp = out + ".part"
+    _rm(tmp)
+    cmd = [ff, "-hide_banner", "-nostdin", "-y",
+           "-i", video, "-i", audio,
+           "-map", "0:v:0", "-map", "1:a:0",
+           "-c", "copy", "-movflags", "+faststart",
+           "-f", "mp4", tmp]
+    proc = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                            creationflags=_NO_WIN)
+    stopped = False
+    try:
+        t0 = time.time()
+        while proc.poll() is None:
+            if stop is not None and stop.is_set():
+                stopped = True
+                break
+            if time.time() - t0 > timeout:
+                stopped = True
+                break
+            time.sleep(0.15)
+    finally:
+        if stopped and proc.poll() is None:
+            try:
+                proc.terminate()
+                proc.wait(timeout=5)
+            except Exception:
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+        try:
+            err = (proc.stderr.read() or b"").decode("utf-8", "replace")
+            proc.stderr.close()
+        except Exception:
+            err = ""
+    if stopped:
+        _rm(tmp)
+        raise RuntimeError("已取消")
+    size = os.path.getsize(tmp) if os.path.exists(tmp) else 0
+    if proc.returncode != 0 or size < 16384:
+        _rm(tmp)
+        tail = [l for l in err.strip().splitlines() if l.strip()][-3:]
+        raise RuntimeError("合并失败：%s" % (" / ".join(tail)[:140] or "未知原因"))
+    os.replace(tmp, out)
+    return out
