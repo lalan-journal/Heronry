@@ -51,25 +51,27 @@ def _free_port(start=9411, end=9500):
     raise RuntimeError("找不到可用端口")
 
 
-def profile_dir():
+def _home(profile=None):
+    """浏览器数据放哪儿。profile 是给「B 站登录」另开一套用的，
+    默认还是抖音那个目录 —— 两边的登录态不能混在一个配置里。"""
     base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    d = os.path.join(base, "DouyinBackup", "browser-profile")
+    d = os.path.join(base, profile or "DouyinBackup")
     os.makedirs(d, exist_ok=True)
     return d
 
 
-def cookie_file():
-    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    d = os.path.join(base, "DouyinBackup")
+def profile_dir(profile=None):
+    d = os.path.join(_home(profile), "browser-profile")
     os.makedirs(d, exist_ok=True)
-    return os.path.join(d, "login.json")
+    return d
 
 
-def port_file():
-    base = os.environ.get("LOCALAPPDATA") or os.path.expanduser("~")
-    d = os.path.join(base, "DouyinBackup")
-    os.makedirs(d, exist_ok=True)
-    return os.path.join(d, "port.txt")
+def cookie_file(profile=None):
+    return os.path.join(_home(profile), "login.json")
+
+
+def port_file(profile=None):
+    return os.path.join(_home(profile), "port.txt")
 
 
 def save_cookies(cdp):
@@ -153,7 +155,7 @@ def _port_open(port, timeout=0.08):
             pass
 
 
-def _try_reuse_port(port, exact):
+def _try_reuse_port(port, exact, match="douyin.com"):
     try:
         targets = http_json("http://127.0.0.1:%d/json/list" % port, timeout=0.8)
     except Exception:
@@ -163,7 +165,7 @@ def _try_reuse_port(port, exact):
         return None
     pick = None
     for t in pages:
-        if "douyin.com" in (t.get("url") or ""):
+        if match in (t.get("url") or ""):
             pick = t
             break
     if pick is None:
@@ -174,9 +176,12 @@ def _try_reuse_port(port, exact):
 
 
 class Browser:
-    def __init__(self, url="https://www.douyin.com/", log=print):
+    def __init__(self, url="https://www.douyin.com/", log=print,
+                 match="douyin.com", profile="DouyinBackup"):
         self.url = url
         self.log = log
+        self.match = match            # 认页面用：接管已开窗口时只认带这个域名的
+        self.profile = profile        # 配置目录：B 站登录用另一套，别混进抖音的
         self.proc = None
         self.port = None
         self.exe = None
@@ -192,7 +197,7 @@ class Browser:
         """
         saved = None
         try:
-            p = port_file()
+            p = port_file(self.profile)
             if os.path.exists(p):
                 saved = int(open(p, "r").read().strip())
         except Exception:
@@ -200,7 +205,7 @@ class Browser:
 
         # 上次记的端口先试，通了就直接用（最常见的情况：窗口还开着）
         if saved and _port_open(saved):
-            ws = _try_reuse_port(saved, exact=True)
+            ws = _try_reuse_port(saved, exact=True, match=self.match)
             if ws:
                 self.port = saved
                 self.reused = True
@@ -212,14 +217,14 @@ class Browser:
         for port in range(9411, 9500):
             if port == saved or not _port_open(port):
                 continue
-            ws = _try_reuse_port(port, exact=False)
+            ws = _try_reuse_port(port, exact=False, match=self.match)
             if ws:
                 self.port = port
                 self.reused = True
                 self.ws = ws
                 self.log("接管已开着的浏览器窗口（端口 %d）" % port)
                 try:
-                    with open(port_file(), "w") as f:
+                    with open(port_file(self.profile), "w") as f:
                         f.write(str(port))
                 except Exception:
                     pass
@@ -237,7 +242,7 @@ class Browser:
         args = [
             self.exe,
             "--remote-debugging-port=%d" % self.port,
-            "--user-data-dir=%s" % profile_dir(),
+            "--user-data-dir=%s" % profile_dir(self.profile),
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-features=msEdgeFirstRunExperience,msEdgeSidebarV2,msImplicitSignin",
@@ -265,7 +270,7 @@ class Browser:
                 targets = http_json("http://127.0.0.1:%d/json/list" % self.port)
                 pages = [t for t in targets if t.get("type") == "page"]
                 for t in pages:
-                    if "douyin.com" in (t.get("url") or ""):
+                    if self.match in (t.get("url") or ""):
                         ws = t.get("webSocketDebuggerUrl")
                         break
                 if ws:
@@ -283,7 +288,7 @@ class Browser:
             raise RuntimeError("浏览器调试端口连接失败，可能被安全软件拦截了。")
         self.ws = ws
         try:
-            with open(port_file(), "w") as f:
+            with open(port_file(self.profile), "w") as f:
                 f.write(str(self.port))
         except Exception:
             pass
@@ -340,6 +345,6 @@ class Browser:
         self.ws = None
         self.reused = False
         try:
-            os.remove(port_file())
+            os.remove(port_file(self.profile))
         except Exception:
             pass
