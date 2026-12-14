@@ -65,12 +65,14 @@ def default_download_dir():
 
 class Job:
     # src / album / page 只给「下载历史」用：source 是哪个站，album 是合集 /
-    # 专辑 / 账号名，page 是这一条的原页面。下载器本身不看这三个字段。
+    # 专辑 / 账号名，page 是这一条的原页面。
+    # cover / artist 给「写标签」用；parts 非空时表示这是一条分流任务
+    # （B 站 1080P 以上画面、声音分两条），下完要合流。
     __slots__ = ("url", "path", "aid", "label", "last", "uid", "urls",
-                 "src", "album", "page")
+                 "src", "album", "page", "cover", "artist", "parts")
 
     def __init__(self, url, path, aid, label, last=False, uid="", urls=None,
-                 src="", album="", page=""):
+                 src="", album="", page="", cover="", artist="", parts=None):
         self.url = url
         self.path = path
         self.aid = aid
@@ -84,6 +86,9 @@ class Job:
         self.src = src or ""
         self.album = album or ""
         self.page = page or ""
+        self.cover = cover or ""
+        self.artist = artist or ""
+        self.parts = list(parts or [])
 
 
 def _unique_path(path):
@@ -535,6 +540,36 @@ class Downloader:
                          seq=seq, label=label, bytes_done=bd,
                          bytes_total=bt, speed=sp)
 
+    def _pull_parts(self, job, seq):
+        """分流任务：画面、声音各下一份，再用 ffmpeg 合成一个 mp4
+
+        两段各自带进度上报，界面上的字节数照样在走；合成只在最后几秒，
+        用 -c copy，不做第二次编码。
+        """
+        from . import codec                     # 避免顶层循环导入
+        tmp_parts = []
+        try:
+            for k, part in enumerate(job.parts):
+                if self.stop_flag.is_set():
+                    raise RuntimeError("已取消")
+                ext = ".m4s" if part.get("kind") == "video" else ".m4a"
+                tmp = "%s.p%d%s" % (job.path, k, ext)
+                got_path = download_one(
+                    (part.get("urls") or [""])[0], tmp, stop_flag=self.stop_flag,
+                    referer=self.referer, urls=part.get("urls"),
+                    progress=lambda got, total, sp, _s=seq, _l=job.label:
+                    self._report(_s, _l, got, total, sp))
+                tmp_parts.append(got_path)
+            return codec.merge(tmp_parts[0], tmp_parts[1], job.path,
+                               stop=self.stop_flag)
+        finally:
+            for f in tmp_parts:
+                try:
+                    if f and os.path.exists(f):
+                        os.remove(f)
+                except Exception:
+                    pass
+
     def run(self, jobs):
         self.stop_flag.clear()
         self.total = len(jobs)
@@ -557,11 +592,14 @@ class Downloader:
                     idx[0] += 1
                     seq = idx[0]
                 try:
-                    p = download_one(job.url, job.path, stop_flag=self.stop_flag,
-                                     referer=self.referer,
-                                     urls=getattr(job, "urls", None),
-                                     progress=lambda got, total, sp, _s=seq, _l=job.label:
-                                     self._report(_s, _l, got, total, sp))
+                    if getattr(job, "parts", None):
+                        p = self._pull_parts(job, seq)
+                    else:
+                        p = download_one(job.url, job.path, stop_flag=self.stop_flag,
+                                         referer=self.referer,
+                                         urls=getattr(job, "urls", None),
+                                         progress=lambda got, total, sp, _s=seq, _l=job.label:
+                                         self._report(_s, _l, got, total, sp))
                     with lock:
                         self.done += 1
                     self.on_item_done(job, p)
