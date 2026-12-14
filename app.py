@@ -31,10 +31,13 @@ from engine.store import Store, app_dir
 from engine.vault import Vault
 from engine import codec
 from engine.codec import Transcoder
+from engine import tags
+from engine import bsession
+from engine.watch import Watch
 from i18n import tr, get_lang, set_lang
 
 APP_TITLE = "Heronry"
-VERSION = "2.6.0"
+VERSION = "2.7.0"
 
 REPO = "lalan-journal/Heronry"
 REPO_URL = "https://github.com/" + REPO
@@ -159,6 +162,17 @@ def _ds(ts):
         return time.strftime("%Y-%m-%d", time.localtime(int(ts)))
     except Exception:
         return ""
+
+
+def _ymd_of(ms):
+    """毫秒时间戳 → 2026-08-09；0 给「（没有日期）」"""
+    try:
+        ms = int(ms or 0)
+    except Exception:
+        return "—"
+    if not ms:
+        return "—"
+    return time.strftime("%Y-%m-%d", time.localtime(ms / 1000.0))
 
 
 def _mmss(sec):
@@ -2106,6 +2120,12 @@ class AboutWindow(tk.Toplevel):
 
         tk.Frame(pad, bg=LINE, height=1).pack(fill="x", pady=(16, 12))
 
+        # 登录这件事必须写在明面上：它改变了「不碰账号」的说法
+        tk.Label(pad, text=tr("B 站登录是可选的：凭据用 Windows 自带的 DPAPI 加密存本机，"
+                              "不上传；不登录也能下 720P。"),
+                 bg=BG, fg=MUTED, font=FONT_S, anchor="w",
+                 justify="left", wraplength=wrap).pack(fill="x", pady=(0, 6))
+
         def para(text, fg=MUTED, font=FONT, gap=(0, 0)):
             tk.Label(pad, text=text, bg=BG, fg=fg, font=font, anchor="w",
                      justify="left", wraplength=wrap).pack(fill="x", pady=gap)
@@ -2237,6 +2257,7 @@ class App:
         self.meta = Meta()
         self.failq = FailQueue()
         self.hist = History()
+        self.watch = Watch()               # 追更：每条列表查到哪天了
         self.browser = None
         self.cdp = None
         self.collector = None
@@ -2252,6 +2273,12 @@ class App:
         # 想要 MP3 的人自己挑码率，不要的人一个字节都不多等。
         self.codec_fmt = "orig"
         self.codec_keep = True
+        # 写入封面与标签：默认开。它只改文件头，不重新编码，几百毫秒一条；
+        # 关了下载器就只给你文件名（车机、播客 App 里全是「未知艺术家」）
+        self.tag_on = True
+        self._cover_cache = {}             # 源文件 → 封面字节（转 MP3 后要再挂一次）
+        self._bsess = {}                   # B 站登录信息（不存密码，只存昵称/mid）
+        self._login_stop = None
         self._codec_warned = False
         self._tc_step = -1
         self._tc_busy = False          # 正在转：这一行归进度用，别被状态覆盖
@@ -2267,14 +2294,30 @@ class App:
                 _fmt = str(_pf.get("kbps") or 192) if _pf.get("codec") else "orig"
             self.codec_fmt = _fmt if _fmt in FORMATS else "orig"
             self.codec_keep = bool(_pf.get("keep", True))
+            self.tag_on = bool(_pf.get("tags", True))
         except Exception:
             pass
+        # B 站登录凭据：本机 DPAPI 加密的那份，启动时装上（解不开就当没登录）
+        try:
+            self._bsess = bsession.apply() or {}
+        except Exception:
+            self._bsess = {}
         if self.source not in ("douyin", "xm", "bili"):
             self.source = "douyin"
         self.xm_albums = []                    # [{"id","title"}]
         self.bili_items = []                   # [{"ident","title","n"}] B 站视频 / 多P / 合集
         self._bili_kind = "audio"              # audio = 只取音频，video = 存视频
+        # 记住每一档上次选的音质 / 画质：4K 得登录才有，重启就悄悄掉回 720P
+        # 会让人以为 4K 不见了，所以这一项要存下来
         self._bili_q = {"audio": 192, "video": 720}
+        try:
+            with open(_pref_file(), "r", encoding="utf-8") as f:
+                _pq = json.load(f) or {}
+            for _k, _d in (("audio", 192), ("video", 720)):
+                _v = int(_pq.get("bq_" + _k) or _d)
+                self._bili_q[_k] = _v if _v > 0 else _d
+        except Exception:
+            pass
         # 文件名：日期前缀默认带（便于按时间排），编号后缀默认不带（只在同名时自动补）
         self.bili_namedate_var = tk.BooleanVar(value=True)
         self.bili_nameid_var = tk.BooleanVar(value=False)
@@ -2502,7 +2545,7 @@ class App:
         # 子窗还是旧配色，先记下哪些开着，重画完再按新配色开回来
         opened = []
         for attr in ("_vault_win", "_work_win", "_about_win", "_disc_win",
-                     "_hist_win", "_codec_win"):
+                     "_hist_win", "_codec_win", "_login_win"):
             w = getattr(self, attr, None)
             try:
                 if w is not None and w.winfo_exists():
@@ -2741,7 +2784,7 @@ class App:
         card1.pack(fill="x", padx=16, pady=(4, 8))
         self.status_lbl = tk.Label(head1,
                                    text=(tr("● 公开 RSS · 不用登录") if _xm else
-                                         (tr("● 公开接口 · 不用登录") if _bili
+                                         (tr("● 公开接口 · 登录可选") if _bili
                                           else tr("● 未连接"))),
                                    bg=PANEL, fg=MUTED, font=FONT_S)
         self.status_lbl.pack(side="right")
@@ -2757,6 +2800,12 @@ class App:
             self._btn(srow, txt, (lambda v=val: self.switch_source(v)),
                       "primary" if self.source == val else "normal"
                       ).pack(side="left", padx=(8, 0))
+        # B 站登录：只有 B 站源才摆。登录是可选的 —— 不登也能下 720P
+        self.bili_login_btn = None
+        if _bili:
+            self.bili_login_btn = self._pill(srow, "", self.bili_login)
+            self.bili_login_btn.pack(side="right")
+            self._paint_login()
 
         row = tk.Frame(body1, bg=PANEL)
         row.pack(fill="x")
@@ -2786,7 +2835,7 @@ class App:
                                    "从网页复制会自动填上来"),
                      bg=PANEL, fg=MUTED, font=FONT_S, anchor="w").pack(fill="x", pady=(4, 2))
             tk.Label(body1, text=tr("合集 / 多 P 默认整章全下，双击条目或点「选集」可只挑几集；"
-                                   "付费 / 充电专属会跳过"),
+                                   "付费 / 充电专属会跳过；贴收藏夹 / 稍后再看链接可以整夹导入"),
                      bg=PANEL, fg=DIM, font=FONT_S, anchor="w").pack(fill="x", pady=(0, 5))
         else:
             tk.Label(body1, text=tr("粘主页链接 / 分享文案，或直接打 Douyin 号、昵称（如 91718726759）"),
@@ -2877,6 +2926,12 @@ class App:
         card2.pack(fill="x", padx=16, pady=(0, 8))
         self.done_lbl = tk.Label(head2, text=tr("本地已记录 0 条"), bg=PANEL, fg=MUTED, font=FONT_S)
         self.done_lbl.pack(side="right")
+        # 追更：只有点了才去问一次（平时一个请求都不发）。
+        # 抖音这个源没法查（要连浏览器滑主页），所以只在另外两个源摆出来 ——
+        # 摆一个只会告诉你「查不了」的按钮，不如不摆
+        self.btn_check = self._btn(head2, tr("查更新"), self.check_updates, "ghost")
+        if self.source != "douyin":
+            self.btn_check.pack(side="right", padx=(0, 10))
 
         r = tk.Frame(body2, bg=PANEL)
         r.pack(fill="x")
@@ -2968,6 +3023,14 @@ class App:
         self.tc_keep.pack(side="left", padx=(10, 0))
         if not self.codec_on:
             self.tc_keep.configure(state="disabled")
+        # 把标题 / 作者 / 封面写进文件本身（车机、播客 App 里才认得出是谁的）
+        self.tag_var = tk.BooleanVar(value=bool(self.tag_on))
+        self.tag_chk = tk.Checkbutton(r3c, text=tr("写入封面与标签"),
+                                      variable=self.tag_var, command=self._on_tag,
+                                      bg=PANEL, fg=FG, selectcolor=PANEL2,
+                                      activebackground=PANEL, activeforeground=CYAN,
+                                      font=FONT_S, bd=0, highlightthickness=0)
+        self.tag_chk.pack(side="left", padx=(10, 0))
         self.tc_btn = self._btn(r3c, tr("组件"), self.open_codec, "ghost")
         self.tc_btn.pack(side="right")
         self.tc_lbl = tk.Label(r3c, text="", bg=PANEL, fg=MUTED, font=FONT_S)
@@ -3448,6 +3511,263 @@ class App:
         self._drop_status = True          # 换源时状态文字重新算，别沿用上一个源的
         self._rebuild_ui()
 
+    # ================= 封面与标签 =================
+    @staticmethod
+    def _title_of(label):
+        """文件名主干 → 干净的标题（去掉日期前缀和编号尾巴）"""
+        m = re.match(r"^\d{8}_(.+?)(?:_\d{6})?$", str(label or ""))
+        return (m.group(1) if m else str(label or "")).strip()
+
+    def _cover_for(self, job):
+        """这条任务的封面地址：B 站从 expand 带下来，抖音从作品索引里取"""
+        src = getattr(job, "src", "") or self.source
+        if src == "bili" and getattr(job, "cover", ""):
+            return job.cover
+        if src == "douyin":
+            it = (self.items or {}).get(getattr(job, "aid", "")) or {}
+            return it.get("cover") or ""
+        return ""
+
+    def _tag_file(self, path, job):
+        """把标题 / 作者 / 专辑 / 封面写进文件。失败只记一行日志，绝不拖累下载"""
+        if not self.tag_on or not path or not os.path.isfile(path):
+            return
+        ext = os.path.splitext(path)[1].lower()
+        if ext not in tags.TAG_EXT:
+            return
+        src = getattr(job, "src", "") or self.source
+        title = self._title_of(getattr(job, "label", ""))
+        artist = getattr(job, "artist", "") or ""
+        album = getattr(job, "album", "") or ""
+        if src == "douyin":
+            artist = artist or self.nick or ""
+            album = album or self.nick or ""
+        cov = b""
+        url = self._cover_for(job)
+        if url:
+            cov = tags.fetch(url)
+        ok, why = tags.write(path, title=title, artist=artist, album=album,
+                             comment=getattr(job, "page", "") or "",
+                             cover=cov)
+        if ok:
+            if cov:
+                # 转 MP3 之后封面会丢（mp3 装不进视频流），这里留一份给转码线程
+                if len(self._cover_cache) > 60:
+                    self._cover_cache.clear()
+                self._cover_cache[os.path.normcase(path)] = cov
+        elif why not in ("nothing", "skip-ext", "no-file"):
+            self.log(tr("标签没写进去：%s（%s）") % (os.path.basename(path), why))
+
+    def _on_tag(self):
+        self.tag_on = bool(self.tag_var.get())
+        try:
+            save_prefs(tags=self.tag_on)
+        except Exception:
+            pass
+        if self.tag_on:
+            self.log(tr("会写入封面与标签：标题、作者、专辑写进文件本身"))
+        else:
+            self.log(tr("不写标签了：文件里只有文件名，播放器会显示「未知艺术家」"))
+
+    # ================= B 站登录（可选） =================
+    def _paint_login(self):
+        b = getattr(self, "bili_login_btn", None)
+        if b is None:
+            return
+        try:
+            if bl.has_cookie():
+                name = (self._bsess or {}).get("uname") or tr("已登录")
+                if (self._bsess or {}).get("vip"):
+                    name += tr("（大会员）")
+                b.configure(text=tr("已登录：%s") % name, fg=GREEN)
+            else:
+                b.configure(text=tr("登录 B站"), fg=FG)
+        except Exception:
+            pass
+
+    def bili_login(self):
+        """已登录 → 问要不要退出；未登录 → 开窗口扫码"""
+        if bl.has_cookie():
+            if not messagebox.askokcancel(
+                    tr("退出 B 站登录"),
+                    tr("忘掉本机存的 B 站登录凭据？\n\n"
+                       "凭据只是本机的一个加密文件，删掉之后 1080P / 4K、"
+                       "收藏夹就又不能用了；已经下好的文件一个都不受影响。")):
+                return
+            try:
+                bsession.logout()
+            except Exception:
+                pass
+            self._bsess = {}
+            self._paint_login()
+            self._bili_quality_fill()
+            self.log(tr("已退出 B 站登录，本机凭据已删除"))
+            return
+        self._open_login_win()
+
+    def _open_login_win(self):
+        w = getattr(self, "_login_win", None)
+        if w is not None and w.winfo_exists():
+            w.lift()
+            return
+        w = tk.Toplevel(self.root)
+        self._login_win = w
+        w.title(tr("登录 B站"))
+        w.configure(bg=BG)
+        w.transient(self.root)
+        w.resizable(False, False)
+        box = tk.Frame(w, bg=PANEL, highlightthickness=1, highlightbackground=LINE)
+        box.pack(fill="both", expand=True, padx=12, pady=12)
+        tk.Label(box, text=tr("在打开的浏览器窗口里扫码登录"),
+                 bg=PANEL, fg=FG, font=FONT_B).pack(anchor="w", padx=14, pady=(12, 4))
+        for line in (tr("· 用的是你自己的 Edge，独立配置目录，跟你平时用的浏览器互不影响"),
+                     tr("· 程序不碰账号密码、不填表单，只在你登录成功后读一次 cookie"),
+                     tr("· 读到的凭据用 Windows 自带的 DPAPI 加密，存在本机的「B站登录.json」"),
+                     tr("· 换个 Windows 账号或者拷到别的电脑上都解不开；不上传、不联网"),
+                     tr("· 登录之后能下 1080P / 4K，也能整夹导入收藏夹和稍后再看")):
+            tk.Label(box, text=line, bg=PANEL, fg=MUTED, font=FONT_S,
+                     anchor="w", justify="left").pack(fill="x", padx=14, pady=(0, 2))
+        self._login_st = tk.Label(box, text=tr("正在打开登录窗口…"), bg=PANEL,
+                                  fg=CYAN, font=FONT_S, anchor="w")
+        self._login_st.pack(fill="x", padx=14, pady=(8, 10))
+        row = tk.Frame(box, bg=PANEL)
+        row.pack(fill="x", padx=14, pady=(0, 12))
+        self._login_cancel = self._btn(row, tr("取消"), self._cancel_login, "ghost")
+        self._login_cancel.pack(side="right")
+        self._login_stop = threading.Event()
+        w.protocol("WM_DELETE_WINDOW", self._cancel_login)
+        threading.Thread(target=self._login_thread, daemon=True).start()
+
+    def _login_step(self, text):
+        try:
+            if self._login_win is not None and self._login_win.winfo_exists():
+                self._login_st.configure(text=text)
+        except Exception:
+            pass
+
+    def _cancel_login(self):
+        try:
+            if self._login_stop is not None:
+                self._login_stop.set()
+        except Exception:
+            pass
+        self._close_login_win()
+        self.log(tr("已取消登录"))
+
+    def _close_login_win(self):
+        w = getattr(self, "_login_win", None)
+        self._login_win = None
+        try:
+            if w is not None and w.winfo_exists():
+                w.destroy()
+        except Exception:
+            pass
+
+    def _login_thread(self):
+        info = {}
+        try:
+            info = bsession.login(log=self.log,
+                                  on_step=lambda t, c=None:
+                                  self.ui(lambda: self._login_step(t)),
+                                  stop=self._login_stop) or {}
+        except Exception as e:
+            self.log(tr("登录出错：%s") % e)
+        def done():
+            self._close_login_win()
+            if info:
+                self._bsess = info
+                self._paint_login()
+                self._bili_quality_fill()
+                self.log(tr("登录成功：%s%s") % (
+                    info.get("uname") or "",
+                    tr("（大会员）") if info.get("vip") else ""))
+                self.log(tr("现在可以下 1080P / 4K，也能贴收藏夹、稍后再看链接整夹导入"))
+            else:
+                self.log(tr("这次没登上，随时可以再点「登录 B站」"))
+        self.ui(done)
+
+    # ================= 追更：查更新 =================
+    def check_updates(self):
+        """点一下才去问：每条列表里有没有新的。平时一个请求都不发"""
+        if self.busy or self.collecting or self.downloading:
+            self.log(tr("正在跑别的任务，等这一轮停下再查"))
+            return
+        if self.source == "douyin":
+            messagebox.showinfo(
+                tr("查更新"),
+                tr("抖音这个源要看有没有新的，得连着浏览器把主页滑一遍，\n"
+                   "成本跟真下一遍差不多，所以这里不猜。\n\n"
+                   "直接点「全部采集并下载」就行：已下过的会跳过，只下新的。\n"
+                   "喜马拉雅和 B 站可以直接查。"))
+            return
+        src = list(self.bili_items if self.source == "bili" else self.xm_albums)
+        if not src:
+            messagebox.showinfo(tr("查更新"), tr("列表里还没有内容，先添加几个。"))
+            return
+        threading.Thread(target=self._check_thread, args=(src,), daemon=True).start()
+
+    def _check_thread(self, items):
+        self.busy = True
+        self.ui(lambda: self.btn_check.configure(state="disabled"))
+        total_new = 0
+        try:
+            first_time = 0
+            for i, a in enumerate(items):
+                if self.stop_flag:
+                    break
+                if self.source == "bili":
+                    ident = a.get("ident") or ""
+                    key = Watch.key("bili", ident)
+                    try:
+                        r = bl.latest(ident, since=self.watch.last(key))
+                    except Exception as e:
+                        self.log(tr("查不到《%s》：%s") % (a.get("title") or ident, e))
+                        continue
+                else:
+                    aid = a.get("id") or ""
+                    key = Watch.key("xm", aid)
+                    try:
+                        r = xm.latest(aid, since=self.watch.last(key))
+                    except Exception as e:
+                        self.log(tr("查不到《%s》：%s") % (a.get("title") or aid, e))
+                        continue
+                last = self.watch.last(key)
+                name = (r.get("title") or a.get("title") or "")[:30]
+                if not last:
+                    first_time += 1
+                    a["_new"] = 0
+                    self.log(tr("《%s》：%d 集，第一次记下进度（%s）")
+                             % (name, int(r.get("count") or 0),
+                                _ymd_of(r.get("last"))))
+                else:
+                    n = int(r.get("new") or 0)
+                    a["_new"] = n
+                    total_new += n
+                    if n:
+                        self.log(tr("《%s》：有 %d 条新的（上次记到 %s）")
+                                 % (name, n, _ymd_of(last)))
+                    else:
+                        self.log(tr("《%s》：没有更新") % name)
+                self.ui(self.refresh_accounts)
+                if self.source == "bili":
+                    self._save_bili()
+                else:
+                    self._save_xm()
+                time.sleep(0.2)
+        except Exception as e:
+            self.log(tr("查更新出错：%s") % e)
+        finally:
+            self.busy = False
+            self.ui(lambda: self.btn_check.configure(state="normal"))
+            self.ui(self.refresh_accounts)
+        if total_new:
+            self.log(tr("======== 查到 %d 条新的，点「全部下载」只下这些 ========")
+                     % total_new)
+        elif first_time:
+            self.log(tr("======== 第一次查，进度已经记下了；以后只报新增 ========"))
+        else:
+            self.log(tr("======== 都看过了，没有新的 ========"))
+
     # ================= B 站：视频 / 多 P / 合集 =================
     def _bili_file(self):
         return os.path.join(app_dir(), "B站列表.json")
@@ -3468,6 +3788,27 @@ class App:
                                    if isinstance(a, dict) and a.get("ident")]
         except Exception:
             pass
+
+    def _save_q(self):
+        try:
+            save_prefs(bq_audio=int(self._bili_q.get("audio") or 192),
+                       bq_video=int(self._bili_q.get("video") or 720))
+        except Exception:
+            pass
+
+    def _bili_pick_q(self):
+        """用户点了音质 / 画质：这一档就是「想要的」，存下来下次还用它
+
+        注意只有这里会写 _bili_q。自动回退（未登录时 4K → 720P）是显示层的事，
+        不能把用户想要的档位覆盖掉，否则重新登录就回不到 4K 了。
+        """
+        kind = self.bili_kind_var.get()
+        try:
+            self._bili_q[kind] = int(self.bili_q_var.get())
+        except Exception:
+            pass
+        self._save_q()
+        self._bili_fmt_update()
 
     def _bili_fmt_update(self):
         """列表下面那行格式说明，跟着「存什么」换；顺带说明文件名长什么样"""
@@ -3494,11 +3835,7 @@ class App:
             pass
 
     def _bili_kind_changed(self):
-        """"存什么"换了：先记住上一档的选择，再重画音质 / 画质那一行"""
-        try:
-            self._bili_q[self._bili_kind] = int(self.bili_q_var.get())
-        except Exception:
-            pass
+        """"存什么"换了：把这一档想要的音质 / 画质摆出来，再重画那一行"""
         kind = self.bili_kind_var.get()
         self._bili_kind = kind
         self.bili_q_var.set(str(self._bili_q.get(
@@ -3507,11 +3844,12 @@ class App:
         self._bili_fmt_update()
 
     def _bili_quality_fill(self):
-        """音质 / 画质单选：音频三档（64 / 132 / 192），视频两档（720P / 360P）
+        """音质 / 画质单选：音频三档（64 / 132 / 192），视频看有没有登录
 
-        视频只摆两档是有实测依据的：整段 mp4 那条通道给到 720P 就到底了，
-        要 480P 只能走分离流，那就得 ffmpeg 合并 —— 本版不带 ffmpeg。
-        摆一个选不到东西的档位比不摆更糟，所以不摆。
+        未登录：720P / 360P。整段 mp4 那条通道给到 720P 就到底了，再往上
+        必须是分离流（要登录 + 要合流），摆一个点不出东西的档位比不摆更糟。
+        登录后：多出 1080P / 4K，画面声音分开下，下完用 ffmpeg 合成（-c copy）。
+        所以档位是跟着登录态长出来的，退出登录就把高过 720P 的选择收回来。
         """
         row = getattr(self, "_bili_q_row", None)
         if row is None:
@@ -3526,12 +3864,32 @@ class App:
             except Exception:
                 pass
         kind = self.bili_kind_var.get()
+        if kind != "audio":
+            _logged = False
+            try:
+                _logged = bl.has_cookie()
+            except Exception:
+                _logged = False
+            tiers = ((2160, "4K"), (1080, "1080P"), (720, "720P"), (360, "360P")) \
+                if _logged else ((720, "720P"), (360, "360P"))
+            # 显示的那一档 = 想要的那一档，取不到就退到最近的低档：
+            # 未登录时 4K 摆出来也点不出东西，就先显示 720P；但 _bili_q 里
+            # 记的「想要」不动，重新登录会自动跳回 4K
+            try:
+                want = int(self._bili_q.get("video") or 720)
+                vals = [q for q, _t in tiers]
+                low = [q for q in vals if q <= want]
+                eff = want if want in vals else (max(low) if low else min(vals))
+                if str(eff) != str(self.bili_q_var.get()):
+                    self.bili_q_var.set(str(eff))
+            except Exception:
+                pass
         if kind == "audio":
             tk.Label(row, text=tr("音质"), bg=PANEL, fg=MUTED,
                      font=FONT_S).pack(side="left")
             for kb in (64, 132, 192):
                 tk.Radiobutton(row, text="%dK" % kb, variable=self.bili_q_var,
-                               value=str(kb), command=self._bili_fmt_update,
+                               value=str(kb), command=self._bili_pick_q,
                                bg=PANEL, fg=FG, selectcolor=PANEL2,
                                activebackground=PANEL, activeforeground=CYAN,
                                font=FONT_S, bd=0,
@@ -3541,15 +3899,21 @@ class App:
         else:
             tk.Label(row, text=tr("画质"), bg=PANEL, fg=MUTED,
                      font=FONT_S).pack(side="left")
-            for q, txt in ((720, "720P"), (360, "360P")):
+            for q, txt in tiers:
                 tk.Radiobutton(row, text=txt, variable=self.bili_q_var,
-                               value=str(q), command=self._bili_fmt_update,
+                               value=str(q), command=self._bili_pick_q,
                                bg=PANEL, fg=FG, selectcolor=PANEL2,
                                activebackground=PANEL, activeforeground=CYAN,
                                font=FONT_S, bd=0,
                                highlightthickness=0).pack(side="left", padx=(6, 0))
-            tk.Label(row, text=tr("整段 mp4，自带音轨"), bg=PANEL, fg=MUTED,
-                     font=FONT_S).pack(side="left", padx=6)
+            if _logged:
+                tk.Label(row, text=tr("1080P 以上画面声音分开下，下完自动合成"),
+                         bg=PANEL, fg=MUTED, font=FONT_S).pack(side="left", padx=6)
+            else:
+                tk.Label(row, text=tr("整段 mp4，自带音轨"), bg=PANEL, fg=MUTED,
+                         font=FONT_S).pack(side="left", padx=6)
+                tk.Label(row, text=tr("登录后可下 1080P / 4K"), bg=PANEL, fg=CYAN,
+                         font=FONT_S).pack(side="left", padx=4)
         # 右侧：文件名两个开关（日期前缀 / 编号后缀），默认只带日期
         tk.Checkbutton(row, text=tr("带编号"), variable=self.bili_nameid_var,
                        command=self._bili_fmt_update,
@@ -3626,6 +3990,15 @@ class App:
             messagebox.showinfo(tr("提示"),
                                 tr("先粘一个 B 站视频链接，或者直接打 BV 号（如 BV1GJ411x7h7）。"))
             return
+        # 先看是不是收藏夹 / 稍后再看（这两类要整夹读，跟单个视频不是一条路）
+        lst = bl.parse_list(text)
+        if lst:
+            self.url_var.set("")
+            self.btn_add.configure(state="disabled")
+            self.set_status(tr("正在读列表…"), ORANGE, True)
+            threading.Thread(target=self._bili_add_list_thread, args=(lst,),
+                             daemon=True).start()
+            return
         got = bl.parse_inputs(text)
         if not got:
             self.log(tr("这一条里没认出 B 站视频：%s") % text[:60])
@@ -3690,6 +4063,49 @@ class App:
                 self.set_status(tr("已添加 %d 个") % added, GREEN)
             else:
                 self.set_status(tr("一个也没加进来"), RED)
+
+    def _bili_add_list_thread(self, lst):
+        """收藏夹 / 稍后再看：整夹读成一个条目，下载时再逐个展开
+
+        为什么不在添加时就拆成几十条：那要几十次 view 请求，加一次等半分钟，
+        列表还会被刷满。这里只记下 bvid 清单，下载时按条走同一条老路。
+        """
+        added = 0
+        try:
+            if lst.get("later"):
+                vids = bl.watchlater()
+                title = tr("稍后再看")
+                ident = "later"
+                kind = tr("稍后再看")
+            else:
+                title, vids = bl.fav_list(lst["fav"])
+                title = title or (tr("收藏夹 %s") % lst["fav"])
+                ident = "fav:%s" % lst["fav"]
+                kind = tr("收藏夹")
+            if not vids:
+                self.log(tr("《%s》是空的，或者里面没有视频") % title[:30])
+                return
+            if any(a.get("ident") == ident for a in self.bili_items):
+                self.log(tr("《%s》已经在列表里了") % title[:30])
+                return
+            self.bili_items.append({"ident": ident, "title": title,
+                                    "n": len(vids), "kind": kind,
+                                    "_list": [v.get("bvid") for v in vids
+                                              if v.get("bvid")]})
+            added = 1
+            self.log(tr("已加入%s：《%s》%d 条") % (kind, title[:40], len(vids)))
+            self.log(tr("下载时按条展开，已下过的照样跳过"))
+            self.ui(self.refresh_accounts)
+        except Exception as e:
+            self.log(tr("读列表出错：%s") % e)
+        finally:
+            self._save_bili()
+            self.ui(lambda: self.btn_add.configure(state="normal"))
+            self.ui(self.refresh_stat)
+            if added:
+                self.set_status(tr("已添加 %d 个") % added, GREEN)
+            else:
+                self.set_status(tr("没加进来"), RED)
 
     def import_bili(self):
         p = filedialog.askopenfilename(
@@ -4004,8 +4420,17 @@ class App:
         ok_sum = 0
         fail_sum = 0
         try:
-            total = len(self.bili_items)
-            for i, it in enumerate(list(self.bili_items)):
+            # 收藏夹 / 稍后再看先在内存里摊成一条条，别写回列表
+            queue = []
+            for _it in list(self.bili_items):
+                if _it.get("_list"):
+                    for _bv in _it["_list"]:
+                        queue.append({"ident": _bv, "title": "",
+                                      "_from": _it.get("title") or ""})
+                else:
+                    queue.append(_it)
+            total = len(queue)
+            for i, it in enumerate(queue):
                 if self.stop_flag:
                     self.log(tr("已停止，剩下的不再处理"))
                     break
@@ -4052,6 +4477,15 @@ class App:
                              % (stat["dated_out"], stat["skipped_done"]))
                     continue
                 self.log(tr("待下载 %d 集，开始") % len(jobs))
+                # 追更的水位线：这一条查到的最新日期记下来，下次只报比它新的
+                try:
+                    _ts = [int(e.get("ct") or 0) for e in eps_all]
+                    _ts = [t for t in _ts if t]
+                    if _ts:
+                        self.watch.note(Watch.key("bili", ident), title,
+                                        bl._ms(max(_ts)), len(eps_all), "bili")
+                except Exception:
+                    pass
                 ok, fail = self._bili_download(jobs)
                 ok_sum += ok
                 fail_sum += fail
@@ -4080,7 +4514,6 @@ class App:
             q = int(self.bili_q_var.get())
         except Exception:
             q = 192 if kind == "audio" else 720
-        self._bili_q[kind] = q
         multi = (len(eps) > 1) if subdir is None else bool(subdir)
         guess = os.path.join(d, "B站")
         if multi:
@@ -4499,6 +4932,8 @@ class App:
                     tail += " · " + tr("%d 集") % int(a["n"])
                 if a.get("kind"):
                     tail += " · " + a["kind"]
+                if int(a.get("_new") or 0) > 0:
+                    tail += " · " + tr("↑ %d 条新") % int(a["_new"])
                 n_sel = self._bili_sel_count(a)
                 if n_sel is not None and n_sel < int(a.get("n") or 0):
                     tail += " · " + tr("已选 %d") % n_sel
@@ -4515,6 +4950,8 @@ class App:
                     tail += " · %s" % a["author"]
                 if a.get("n"):
                     tail += " · " + tr("%d 集") % int(a["n"])
+                if int(a.get("_new") or 0) > 0:
+                    tail += " · " + tr("↑ %d 条新") % int(a["_new"])
                 self.acc_list.insert("end", "  %d. %s%s　ID %s"
                                      % (i + 1, name, tail, a.get("id") or "?"))
             self.acc_cnt.configure(text=tr("共 %d 个专辑") % len(self.xm_albums))
@@ -5052,6 +5489,15 @@ class App:
                              % (stat["dated_out"], stat["skipped_done"]))
                     continue
                 self.log(tr("日期范围内 %d 集，开始下载") % len(jobs))
+                # 追更水位线：这本专辑查到的最新日期记下来
+                try:
+                    _ts = [int(t.get("ct") or 0) for t in tracks]
+                    _ts = [t for t in _ts if t]
+                    if _ts:
+                        self.watch.note(Watch.key("xm", aid), title,
+                                        max(_ts), len(tracks), "xm")
+                except Exception:
+                    pass
                 ok, fail = self._xm_download(jobs)
                 ok_sum += ok
                 fail_sum += fail
@@ -5309,6 +5755,13 @@ class App:
             self.hist.retarget(src, dst)
         except Exception:
             pass
+        # MP3 里装不了视频流，封面得单独再挂一次；文字标签已经在 -map_metadata 里带过来了
+        try:
+            cov = self._cover_cache.pop(os.path.normcase(src), b"")
+            if cov and str(dst).lower().endswith(".mp3"):
+                tags.write(dst, cover=cov)
+        except Exception:
+            pass
         try:
             sz = os.path.getsize(dst)
         except Exception:
@@ -5559,6 +6012,12 @@ class App:
                           page=getattr(job, "page", "") or "")
         except Exception:
             pass
+        # 先把标题 / 作者 / 封面写进文件本身（只改文件头，不重新编码）
+        try:
+            if self.tag_on and kind in ("audio", "video"):
+                self._tag_file(path, job)
+        except Exception:
+            pass
         # 勾了「下载完自动转」的，下成功一条就排一条。
         # 没组件时 _queue_transcode 只提醒一次，不会把日志刷爆。
         try:
@@ -5729,7 +6188,19 @@ class App:
             "  喜马拉雅源要联网：连 ximalaya.com 读专辑的公开 RSS、连 xmcdn.com 取音频；\n"
             "  「检查更新」是唯一一次主动去 api.github.com 的请求，不带标识、不传内容。\n"
             "· 采集时别在那个浏览器窗口里手动滚动，会打断它。\n"
-            "· 一次下太多（几百个）可能被 Douyin 限速，歇几分钟点「重试失败项」。"))
+            "· 一次下太多（几百个）可能被 Douyin 限速，歇几分钟点「重试失败项」。")
+            + "\n\n" + tr(
+            "④ 转码 / 封面标签 / 查更新 / B 站登录\n"
+            "   · 下载格式：原样保存 或 MP3 128K / 192K / 320K。转码在本机做，\n"
+            "     进度与「后面还有几个」写在下拉框右边；第一次会先把内置的 ffmpeg 解出来。\n"
+            "   · 写入封面与标签：标题、作者、专辑、封面写进文件本身 ——\n"
+            "     不然车机、手机播客 App 里只显示「未知艺术家」。只改文件头，不重新编码。\n"
+            "   · 查更新：喜马拉雅和 B 站可以直接查，第一次只记进度，以后只报新增；\n"
+            "     抖音要看有没有新的得连着浏览器滑一遍，所以直接点下载就行（只下新的）。\n"
+            "   · B 站登录（可选）：右上角「登录 B站」，用你自己的 Edge 扫码。\n"
+            "     登录后能下 1080P / 4K（画面声音分开下、下完自动合成），\n"
+            "     也能贴收藏夹 / 稍后再看链接整夹导入；不登录照样能下 720P。\n"
+            "     凭据用 Windows 自带的 DPAPI 加密存在本机，不上传、不联网；点一下就能退出。"))
 
     def on_close(self):
         if getattr(self, "_closing", False):
@@ -6031,6 +6502,62 @@ def _selfcheck():
             out.append("codec 目录 %s" % _cd.codec_dir())
     except Exception as e:
         out.append("codec 失败 %s: %s" % (type(e).__name__, e))
+
+    # ④e 登录凭据（DPAPI）与追更：2.7.0 新加的两块，打包最容易漏 ctypes
+    try:
+        from engine import bsession as _bs
+        import ctypes as _ct
+        _raw = "heronry-selftest".encode("utf-8")
+        _ok = _bs.unprotect(_bs.protect(_raw)) == _raw
+        out.append("session DPAPI %s（%s）" % ("ok" if _ok else "失败",
+                                               "本机可加解密" if _ok else "加密不可用"))
+        out.append("session 状态：%s" % ("已登录（%s）" % (_bs.saved_info().get("uname") or "?")
+                                        if _bs.saved_info() else "未登录"))
+    except Exception as e:
+        out.append("session 失败 %s: %s" % (type(e).__name__, e))
+
+    try:
+        from engine.watch import Watch as _W
+        _w = _W()
+        _k = _W.key("bili", "BV1selftest")
+        _w.note(_k, "自检", 1700000000000, 3, "bili")
+        _hit = _w.last(_k) == 1700000000000 and _w.fresh(_k, 1700000001000)
+        _w.drop(_k)
+        out.append("watch ok：水位 %s" % ("记得住" if _hit else "没记住"))
+    except Exception as e:
+        out.append("watch 失败 %s: %s" % (type(e).__name__, e))
+
+    # ④f 标签与封面：有 ffmpeg 就真写一条（造 1 秒音频 + 一张 64x64 jpg）
+    try:
+        from engine import tags as _tg
+        _ff = None
+        try:
+            from engine import codec as _cd2
+            _ff = _cd2.find()
+        except Exception:
+            _ff = None
+        if not _ff:
+            out.append("tags 跳过：这台机器上没有 ffmpeg")
+        else:
+            import subprocess as _sp
+            import tempfile as _tf2
+            _td2 = _tf2.mkdtemp(prefix="tag_")
+            _src = os.path.join(_td2, "20261214_自检标签.m4a")
+            _sp.run([_ff, "-hide_banner", "-y", "-f", "lavfi", "-i",
+                     "sine=f=440:d=1", "-c:a", "aac", "-b:a", "96k", _src],
+                    stdout=_sp.DEVNULL, stderr=_sp.DEVNULL, timeout=60)
+            _jpg = os.path.join(_td2, "c.jpg")
+            _sp.run([_ff, "-hide_banner", "-y", "-f", "lavfi", "-i",
+                     "color=c=0x1ec8dc:s=64x64:d=1", "-frames:v", "1", _jpg],
+                    stdout=_sp.DEVNULL, stderr=_sp.DEVNULL, timeout=60)
+            _cov = open(_jpg, "rb").read() if os.path.exists(_jpg) else b""
+            _ok2, _why = _tg.write(_src, title="自检标题", artist="自检作者",
+                                   album="自检专辑", cover=_cov, ffmpeg=_ff)
+            out.append("tags %s：%s（%d KB）" % ("ok" if _ok2 else "没写成", _why,
+                                                os.path.getsize(_src) / 1024.0))
+            shutil.rmtree(_td2, ignore_errors=True)
+    except Exception as e:
+        out.append("tags 失败 %s: %s" % (type(e).__name__, e))
 
     # ④ tkinter 能不能建根
     try:
