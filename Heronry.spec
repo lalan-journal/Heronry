@@ -9,6 +9,9 @@ hiddenimports += ['i18n', 'winreg', 'ssl', '_ssl', 'http.client',
                   'socket', 'base64', 'csv',
                   'subprocess', 'queue', 'shutil', 'wave', 'struct', 'math',
                   'zlib', 'hashlib',
+                  # 2.7.0：B 站登录凭据走 Windows 自带的 DPAPI（ctypes 直调），
+                  # 写标签要临时文件。这几个都不是 tkinter 依赖，漏了就「点登录就闪退」
+                  'ctypes', 'ctypes.wintypes', 'tempfile',
                   'tkinter', 'tkinter.ttk', 'tkinter.filedialog', 'tkinter.messagebox']
 
 
