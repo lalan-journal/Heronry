@@ -23,7 +23,7 @@ import threading
 import time
 from ctypes import wintypes
 
-from engine.store import app_dir
+from engine.store import data_dir
 
 from . import bilibili as bl
 from . import browser
@@ -39,7 +39,7 @@ _lock = threading.Lock()
 
 
 def path():
-    return os.path.join(app_dir(), FILE)
+    return os.path.join(data_dir(), FILE)
 
 
 # ===================== DPAPI =====================
