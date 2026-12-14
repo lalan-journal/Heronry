@@ -14,9 +14,10 @@ PyInstaller 的启动器是从文件尾往前找自己的包头，多挂一截�
     挂上 100 MB 的 ffmpeg 就是每次开窗都慢一两秒。
 
 找的顺序不猜、也不乱翻硬盘：
-    1. <exe 目录>\\codec\\ffmpeg.exe（codec 下面再套一层 bin\\ 也认）
-    2. %LOCALAPPDATA%\\Heronry\\codec\\ffmpeg.exe（exe 放在只读目录时的退路）
-    3. <exe 目录>\\ffmpeg.exe（有人习惯把 ffmpeg 直接丢旁边）
+    1. <数据目录>\\codec\\ffmpeg.exe（默认 %LOCALAPPDATA%\\Heronry\\codec；
+       codec 下面再套一层 bin\\ 也认）
+    2. <exe 目录>\\codec\\ffmpeg.exe（旧版解在这儿，升级上来的照旧认）
+    3. 上面两处的 ffmpeg.exe（有人习惯直接丢旁边）
     4. PATH 里的 ffmpeg（本来就装过的用户不用再解一份）
 
 转码只出 MP3（libmp3lame 固定码率）。视频文件只取音轨，转完通常只有原视频的
@@ -38,7 +39,7 @@ import sys
 import threading
 import time
 
-from engine.store import app_dir
+from engine.store import app_dir, data_dir
 
 AUDIO_EXT = (".m4a", ".mp3", ".aac", ".flac", ".wav", ".ogg", ".opus", ".wma")
 VIDEO_EXT = (".mp4", ".webm", ".mov", ".flv", ".mkv", ".ts", ".m4v", ".m4s")
@@ -63,8 +64,8 @@ _ver = ""         # version() 的缓存
 
 # ---------- 找组件 ----------
 def codec_dir():
-    """组件该放的地方：exe 旁边的 codec 目录"""
-    return os.path.join(app_dir(), "codec")
+    """组件该放的地方：数据目录下的 codec（不往桌面写 100 MB）"""
+    return os.path.join(data_dir(), "codec")
 
 
 def local_dir():
@@ -79,8 +80,11 @@ def candidates():
     """所有认的位置。界面上照这个说，用户就知道该往哪儿放"""
     root = codec_dir()
     loc = local_dir()
+    old = os.path.join(app_dir(), "codec")
     out = [os.path.join(root, FFMPEG),
            os.path.join(root, "bin", FFMPEG),
+           os.path.join(old, FFMPEG),
+           os.path.join(old, "bin", FFMPEG),
            os.path.join(loc, FFMPEG),
            os.path.join(app_dir(), FFMPEG)]
     # 解压时常见多套一层：codec\ffmpeg-9.0.2-essentials_build\bin\ffmpeg.exe
