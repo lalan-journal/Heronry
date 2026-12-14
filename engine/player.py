@@ -34,6 +34,10 @@ AUDIO_EXT = (".mp3", ".m4a", ".m4b", ".aac", ".wav", ".flac", ".ogg", ".opus", "
 # 需要先转成临时 mp3 才能播的
 RENDER_EXT = AUDIO_EXT  # 除了 DIRECT_EXT 之外的那些
 
+# 倍速档位。MCI 自己不能变速，atempo 单级只认 0.5~2.0 —— 正好都在里面，
+# 不用链两段。转一份 40 分钟的播客大约十几秒，切回 1.0 倍不用转。
+RATES = (1.0, 1.25, 1.5, 1.75, 2.0)
+
 _NOWIN = 0x08000000 if os.name == "nt" else 0
 
 _mci = None
@@ -122,6 +126,7 @@ class Player:
         self.playing_file = ""    # 实际交给 MCI 的（可能是临时 mp3）
         self._temp = ""
         self._dur = 0
+        self.rate = 1.0           # 当前倍速（界面按它换算内容时间）
         self._vol = 800           # 0~1000，MCI 的口径
         self._opened = False
         self._lock = threading.Lock()
@@ -235,7 +240,7 @@ class Player:
         return True, ""
 
     # ---------- 准备（可能要几秒，由调用方放在后台线程） ----------
-    def _prepare(self, path, stop=None, on_step=None):
+    def _prepare(self, path, stop=None, on_step=None, rate=1.0):
         say = on_step or (lambda s: None)
         self._close()
         if not path or not os.path.isfile(path):
@@ -245,19 +250,27 @@ class Player:
         ext = os.path.splitext(path)[1].lower()
         target = path
         note = ""
-        if ext not in DIRECT_EXT:
-            say("转临时文件")
-            ok, target, note = self._render(path, stop)
+        try:
+            rate = float(rate or 1.0)
+        except Exception:
+            rate = 1.0
+        if rate not in RATES:
+            rate = 1.0
+        self.rate = rate
+        # 倍速只能靠 pre-render：MCI 放什么就是什么，改不了速率
+        if ext not in DIRECT_EXT or rate != 1.0:
+            say(("按 %g 倍速转一份" % rate) if rate != 1.0 else "转临时文件")
+            ok, target, note = self._render(path, stop, rate=rate)
             if not ok:
                 self.path = ""
                 return False, note
             self._temp = target
         say("就位")
         ok, err = self._open_mci(target)
-        if not ok and ext in DIRECT_EXT:
+        if not ok and ext in DIRECT_EXT and rate == 1.0:
             # 直开失败：有的 mp3 头不规整，转一份再试一次
             say("转临时文件")
-            ok2, target, note = self._render(path, stop)
+            ok2, target, note = self._render(path, stop, rate=rate)
             if ok2:
                 self._temp = target
                 ok, err = self._open_mci(target)
@@ -273,7 +286,7 @@ class Player:
             self._cmd("setaudio %s volume to %d" % (self.alias, self._vol))
         return True, note
 
-    def _render(self, src, stop=None, kbps=128):
+    def _render(self, src, stop=None, kbps=128, rate=1.0):
         """把任意音频转成临时 mp3；返回 (ok, 路径 或 错误话, 说明)"""
         try:
             os.makedirs(self.tmp_dir, exist_ok=True)
@@ -287,7 +300,8 @@ class Player:
             os.path.getsize(src) if os.path.isfile(src) else 0,
             int(os.path.getmtime(src)) if os.path.isfile(src) else 0)
         ).encode("utf-8")).hexdigest()[:12]
-        dst = os.path.join(self.tmp_dir, "p%s.mp3" % key)
+        tag = "" if rate == 1.0 else "_x" + ("%g" % rate).replace(".", "")
+        dst = os.path.join(self.tmp_dir, "p%s%s.mp3" % (key, tag))
         if os.path.isfile(dst) and os.path.getsize(dst) > 1024:
             return True, dst, "已就绪"
         tmp = dst + ".part"
@@ -297,9 +311,12 @@ class Player:
         except Exception:
             pass
         cmd = [ff, "-hide_banner", "-nostdin", "-y",
-               "-i", src, "-vn", "-map", "0:a:0",
-               "-c:a", "libmp3lame", "-b:a", "%dk" % int(kbps),
-               "-f", "mp3", tmp]
+               "-i", src, "-vn", "-map", "0:a:0"]
+        if rate != 1.0:
+            # atempo 变速不变调；单级上限 2.0，档位都在里面
+            cmd += ["-af", "atempo=%g" % rate]
+        cmd += ["-c:a", "libmp3lame", "-b:a", "%dk" % int(kbps),
+                "-f", "mp3", tmp]
         try:
             p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
                                  stderr=subprocess.PIPE, universal_newlines=True,
@@ -339,13 +356,18 @@ class Player:
             os.replace(tmp, dst)
         except Exception as e:
             return False, "写不进临时目录：%s" % e, ""
-        return True, dst, "转了一份临时 mp3（原文件不动）"
+        return True, dst, ("按 %g 倍速转了一份临时 mp3（原文件不动）" % rate
+                           if rate != 1.0 else "转了一份临时 mp3（原文件不动）")
 
     # ---------- 命令 ----------
-    def prepare(self, path, stop=None, on_step=None):
-        """返回 (ok, note)。ok 后文件已交给 MCI 打开，但不自动播"""
+    def prepare(self, path, stop=None, on_step=None, rate=1.0):
+        """返回 (ok, note)。ok 后文件已交给 MCI 打开，但不自动播
+
+        rate 不是 1.0 时先用 ffmpeg 转一份变速的临时 mp3（十几秒），
+        转出来的时长是 原时长/rate，调用方换算播放位置时要按这个来。
+        """
         try:
-            return self._call(lambda: self._prepare(path, stop, on_step),
+            return self._call(lambda: self._prepare(path, stop, on_step, rate),
                               timeout=1800) or (False, "没准备好")
         except Exception as e:
             return False, str(e) or e.__class__.__name__
