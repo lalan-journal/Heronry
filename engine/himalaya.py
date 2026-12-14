@@ -304,13 +304,14 @@ def span(tracks):
 
 def build_jobs(tracks, download_root, album_title, uid,
                date_from=None, date_to=None, skip_done=None, present=None,
-               by_month=False):
+               by_month=False, group="喜马拉雅"):
     """返回 (jobs, stat)
 
     去重规则与抖音那边一致：记录里有 **并且** 文件确实在目标目录里，才跳过。
     换了保存目录、或者自己删过文件，就重新下一份。
     """
-    base = os.path.join(download_root, "喜马拉雅", clean(album_title or "专辑", 40))
+    base = os.path.join(download_root, group or "喜马拉雅",
+                        clean(album_title or "专辑", 40))
     jobs = []
     stat = {"dated_out": 0, "skipped_done": 0, "redownload": 0, "no_url": 0,
             "no_date": 0}
