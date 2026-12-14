@@ -16,7 +16,7 @@ import threading
 import time
 
 from engine.downloader import Job
-from engine.store import app_dir
+from engine.store import data_dir
 
 MAX_ITEMS = 3000
 STALE_SEC = 24 * 3600
@@ -24,7 +24,7 @@ STALE_SEC = 24 * 3600
 
 class FailQueue:
     def __init__(self):
-        self.path = os.path.join(app_dir(), "待重试.json")
+        self.path = os.path.join(data_dir(), "待重试.json")
         self._lock = threading.Lock()
         self.data = {"version": 1, "items": []}
         self.load()
